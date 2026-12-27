@@ -7,13 +7,17 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("GreeklishSwitch")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 namespace GreeklishSwitch
 {
     static class Program
     {
+#if TESTBUILD
+        const string Title = "GreeklishSwitchTest";   // lets the installer be tried next to a real copy
+#else
         const string Title = "GreeklishSwitch";
+#endif
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
         static readonly Settings settings = new Settings();
@@ -23,10 +27,12 @@ namespace GreeklishSwitch
         static ToolStripMenuItem pauseItem, appItem, startItem;
 
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
+            if (args.Length == 1 && args[0] == "--exit") { CloseRunningCopy(); return; }
             bool first;
-            using (new Mutex(true, "GreeklishSwitch.SingleInstance", out first))
+            using (new Mutex(true, Title + ".SingleInstance", out first))
+            using (var exit = new EventWaitHandle(false, EventResetMode.AutoReset, Title + ".Exit"))
             {
                 if (!first) { MessageBox.Show("Η εφαρμογή τρέχει ήδη. Δες το εικονίδιο δίπλα στο ρολόι.", Title); return; }
                 Application.EnableVisualStyles();
@@ -41,9 +47,26 @@ namespace GreeklishSwitch
                     MessageBox.Show(e.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return;
                 }
+                var ui = SynchronizationContext.Current;
+                ThreadPool.RegisterWaitForSingleObject(exit, (s, timedOut) => ui.Post(x => Application.Exit(), null), null, -1, true);
                 if (error != null) ShowSettingsError(error);
                 Application.Run();
                 tray.Visible = false;
+            }
+        }
+
+        /// <summary>Used by the installer: asks a running copy to close and waits up to 5 seconds.</summary>
+        static void CloseRunningCopy()
+        {
+            EventWaitHandle exit;
+            if (!EventWaitHandle.TryOpenExisting(Title + ".Exit", out exit)) return;
+            using (exit) exit.Set();
+            for (int i = 0; i < 50; i++)
+            {
+                Mutex m;
+                if (!Mutex.TryOpenExisting(Title + ".SingleInstance", out m)) return;
+                m.Dispose();
+                Thread.Sleep(100);
             }
         }
 
