@@ -1,0 +1,193 @@
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace GreeklishSwitch
+{
+    static class DeciderTests
+    {
+        static int failed, passed;
+        static SpellChecker dict;
+
+        static void Check(string name, string expected, string actual)
+        {
+            if (expected == actual) { passed++; return; }
+            failed++;
+            Console.WriteLine("FAIL " + name + "\n   expected: " + expected + "\n   actual:   " + actual);
+        }
+
+        /// <summary>Types US-layout keys in a given layout; returns what ends up on screen.</summary>
+        static string Type(string keys, Lang lang, bool uncertain, params string[] ignore)
+        {
+            var d = new Decider(dict, w => Array.IndexOf(ignore, w) >= 0);
+            var screen = new StringBuilder();
+            foreach (string word in keys.Split(' '))
+            {
+                var t = new Token { Lang = lang, Uncertain = uncertain };
+                uncertain = false;
+                foreach (char c in word) t.Keys.Add(new Key(c, char.IsUpper(c) || ":\"!?()".IndexOf(c) >= 0));
+                screen.Append(t.Text);
+                var fix = d.Commit(t);
+                if (fix != null)
+                {
+                    if (!screen.ToString().EndsWith(fix.Original, StringComparison.Ordinal))
+                        return "MISMATCH " + screen + " / " + fix.Original;
+                    screen.Length -= fix.Original.Length;
+                    screen.Append(fix.Replacement);
+                    lang = fix.To;
+                }
+                screen.Append(' ');
+            }
+            return screen.ToString().TrimEnd(' ');
+        }
+
+        static void En(string keys, string expected) { Check("[EN] " + keys, expected, Type(keys, Lang.En, false)); }
+        /// <summary>Every word on its own, as the first one typed in the wrong layout.</summary>
+        static void Each(string keys, string expected)
+        {
+            var words = new List<string>();
+            foreach (string w in keys.Split(' ')) words.Add(Type(w, Lang.En, false));
+            Check("[each] " + keys, expected, string.Join(" ", words));
+        }
+        static void El(string keys, string expected) { Check("[EL] " + keys, expected, Type(keys, Lang.El, false)); }
+
+        /// <summary>Text typed in the right layout must never change.</summary>
+        static void Same(string keys, Lang lang)
+        {
+            var plain = new StringBuilder();
+            foreach (string word in keys.Split(' '))
+            {
+                var ks = new List<Key>();
+                foreach (char c in word) ks.Add(new Key(c, char.IsUpper(c) || c == ':'));
+                plain.Append(LayoutMap.Render(ks, lang)).Append(' ');
+            }
+            Check("[same " + lang + "] " + keys, plain.ToString().TrimEnd(' '), Type(keys, lang, false));
+        }
+
+        [DllImport("user32.dll")] static extern IntPtr LoadKeyboardLayout(string id, uint flags);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern int ToUnicodeEx(uint vk, uint scan, byte[] state, StringBuilder buf, int size, uint flags, IntPtr hkl);
+        [DllImport("user32.dll")] static extern uint MapVirtualKeyEx(uint code, uint type, IntPtr hkl);
+
+        /// <summary>Compares our table with the Greek layout installed in Windows.</summary>
+        static void LayoutMatchesWindows()
+        {
+            IntPtr hkl = LoadKeyboardLayout("00000408", 0x80);
+            var all = new List<Key>();
+            foreach (char c in "abcdefghijklmnopqrstuvwxyz") { all.Add(new Key(c, false)); all.Add(new Key(char.ToUpper(c), true)); }
+            var deads = new[] { new Key(';', false), new Key(':', true), new Key('W', true) };
+            var sequences = new List<Key[]>();
+            foreach (Key k in all) if (LayoutMap.DeadKey(k) == '\0')
+            {
+                sequences.Add(new[] { k });
+                foreach (Key d in deads) sequences.Add(new[] { d, k });
+            }
+            sequences.Add(new[] { new Key('W', false) });   // Caps Lock + w
+            sequences.Add(new[] { new Key('Q', false) });   // Caps Lock + q
+            foreach (Key[] seq in sequences)
+            {
+                var got = new StringBuilder();
+                foreach (Key k in seq)
+                {
+                    uint vk = k.C == ';' || k.C == ':' ? 0xBAu : char.ToUpper(k.C);
+                    var state = new byte[256];
+                    if (k.Shift) state[0x10] = 0x80;
+                    if (char.IsUpper(k.C) && !k.Shift) state[0x14] = 1;
+                    var buf = new StringBuilder(8);
+                    int n = ToUnicodeEx(vk, MapVirtualKeyEx(vk, 0, hkl), state, buf, 8, 0, hkl);
+                    if (n > 0) got.Append(buf.ToString().Substring(0, n));
+                }
+                Check("layout " + seq[0].C + (seq.Length > 1 ? "+" + seq[1].C : ""), got.ToString(), LayoutMap.Render(seq, Lang.El));
+            }
+        }
+
+        static int Main()
+        {
+            Console.OutputEncoding = Encoding.UTF8;
+            dict = new SpellChecker();
+            LayoutMatchesWindows();
+
+            // English layout, Greek intended
+            En("kalhmera", "καλημέρα");
+            En("Kalhmera", "Καλημέρα");
+            En("kalhm;era", "καλημέρα");
+            En("kai eimai", "και είμαι");
+            En("kai", "kai");
+            En("den jervm;", "den jervm;");
+            En("den jervv", "den jervv");
+            En("den jerv", "δεν ξέρω");
+            En("me lene", "με λένε");
+            En("pote", "ποτε");
+            En("ti kaneiwq", "τι κανεις;");   // κάνεις / κανείς
+            Each("spiti, dromow", "σπίτι, δρόμος");
+            En("(kalhmera)", "(καλημέρα)");
+            En("thn", "την");
+            En("gia soy", "για σου");
+            En("eruv ayrio", "έρθω αύριο");
+            Each(";exv doyleia", "έχω δουλειά");
+            En("poly kalhmera", "πολύ καλημέρα");
+
+            Each("h prosfora einai sto grafeio thw promhueiaw", "η προσφορά είναι στο γραφείο της προμήθειας");
+            Each("poiow einai o arxhgow", "ποιος είναι ο αρχηγός");
+            Each("shmera to brady ua pame ejv", "σήμερα to brady θα πάμε έξω");
+            Each("h Auhna kai h Ellada", "η Αθήνα kai η Ελλάδα");
+            En("to Pavlo", "to Pavlo");
+
+            // Greek layout, English intended
+            El("hello", "hello");
+            El("Hello", "Hello");
+            El("world", "world");
+            El("World", "World");
+            El("What is this", "What is this");
+            El("With", "With");
+            El("Windows", "Windows");
+            El("the", "the");
+            El("don't", "don't");
+            El("I'm here", "I'm here");
+            El("to the office", "to the office");
+            El("password", "password");
+            El("question", "question");
+            El("hello, world!", "hello, world!");
+
+            // A Greek word before an English one, once Greek is established
+            El("grafv me password", "γραφω με password");
+            // Then back again
+            El("password kalhmera", "password καλημέρα");
+
+            // Correct text is left alone
+            Same("gmail github", Lang.En);
+            Same("https://www.example.com/kalhmera user@example.com C:\\spiti\\thn kalhmera2 my_spiti", Lang.En);
+            Same("NATO KAI USB iPhone", Lang.En);
+            Same("Please send me the updated file before the meeting and let me know if you need anything else.", Lang.En);
+            Same("I think we can do it, but it is up to you. Do not forget to call me when you get home.", Lang.En);
+            Same("The meta data is in a den near the pan. Set up the app, run the test, fix the bug.", Lang.En);
+            Same("Our cat ate the hen; a pit and a tin are on the mat. Ann, Bob, Tom and Maria say hi.", Lang.En);
+            Same("Kalhm;era saw, u;a ;huela na rvt;hsv an e;inai ;etoimo to arxe;io gia th syn;anthsh.", Lang.El);
+            Same("Den jervm;a", Lang.El);
+            Same("den jerv ti na kanv me to spiti moy kai thn oikogeneia moy", Lang.El);
+            Same("eimai sto grafeio kai perimenv na mou apanthsoun apo to ypourgeio", Lang.El);
+            Same("S;hmera p;hgame sth u;alassa me toyw f;iloyw maw kai f;agame c;aria. Hta v;raia!", Lang.El);
+            Same("Ti k;aneiw; E;imai kal;a, ey;xarist;v. Esyq", Lang.El);
+
+            // Right after a click, a short piece may belong to an existing word
+            Check("uncertain short", "thn", Type("thn", Lang.En, true));
+            Check("uncertain short, settled", "την καλημέρα", Type("thn kalhmera", Lang.En, true));
+            Check("uncertain long", "καλημέρα", Type("kalhmera", Lang.En, true));
+
+            Check("ignored", "kalhmera", Type("kalhmera", Lang.En, false, "kalhmera"));
+
+            // Manual conversion
+            var d = new Decider(dict, w => false);
+            var kai = new Token { Lang = Lang.En };
+            foreach (char c in "kai") kai.Keys.Add(new Key(c, false));
+            Check("force", "και", d.Force(kai).Replacement);
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            for (int i = 0; i < 20; i++) Type("oikogeneiaka", Lang.En, false);
+            Console.WriteLine("long word: " + sw.ElapsedMilliseconds / 20.0 + " ms");
+            Console.WriteLine(passed + " passed, " + failed + " failed");
+            return failed == 0 ? 0 : 1;
+        }
+    }
+}
