@@ -82,6 +82,40 @@ namespace GreeklishSwitch
             return dead != '\0' ? null : sb.ToString();
         }
 
+        /// <summary>
+        /// The lower-case US-layout keys that give this text, or null if the layout cannot type it.
+        /// </summary>
+        public static string KeysFor(string text, Lang lang)
+        {
+            var sb = new StringBuilder();
+            foreach (char typed in text)
+            {
+                char c = char.ToLowerInvariant(typed);
+                if (lang == Lang.En || (c < 128 && !char.IsLetter(c) && c != ';' && c != ':'))
+                {
+                    if (c <= ' ' || c > '~') return null;
+                    sb.Append(c);
+                    continue;
+                }
+                int i;
+                if ((i = Greek.IndexOf(c)) >= 0) sb.Append(Latin[i]);
+                else if ((i = Tonos.IndexOf(c)) >= 0) sb.Append(';').Append(Latin[Greek.IndexOf(Plain[i])]);
+                else if ((i = "ϊϋ".IndexOf(c)) >= 0) sb.Append(':').Append("iy"[i]);
+                else if ((i = "ΐΰ".IndexOf(c)) >= 0) sb.Append('w').Append("iy"[i]);
+                else if ((i = "΄¨΅;:".IndexOf(c)) >= 0) sb.Append(";:wqq"[i]);
+                else return null;
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>What lower-case US-layout keys show in a layout.</summary>
+        public static string Show(string keys, Lang lang)
+        {
+            var list = new List<Key>();
+            foreach (char c in keys) list.Add(new Key(c, c == ':'));
+            return Render(list, lang);
+        }
+
         public static string StripAccents(string s)
         {
             var sb = new StringBuilder(s.Length);

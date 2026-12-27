@@ -25,6 +25,7 @@ namespace GreeklishSwitch
         public string Replacement;  // what should be there
         public string Word;         // the word that triggered it (goes to the ignore list on undo)
         public Lang To;
+        public bool FromRule;       // the user's own word, so undoing it must not overwrite it
     }
 
     /// <summary>Decides whether finished words were typed in the wrong layout. No Windows dependencies.</summary>
@@ -37,7 +38,7 @@ namespace GreeklishSwitch
         const int MaxPending = 4;
 
         readonly IDictionaryCheck dict;
-        readonly Func<string, bool> ignored;
+        readonly Func<string, Lang, string> findRule;
 
         // Ambiguous words waiting for the next word to settle them.
         readonly List<KeyValuePair<string, string>> pending = new List<KeyValuePair<string, string>>();
@@ -45,10 +46,10 @@ namespace GreeklishSwitch
         bool established;
         Lang lang;
 
-        public Decider(IDictionaryCheck dict, Func<string, bool> ignored)
+        public Decider(IDictionaryCheck dict, Func<string, Lang, string> findRule)
         {
             this.dict = dict;
-            this.ignored = ignored;
+            this.findRule = findRule;
         }
 
         public void Reset() { pending.Clear(); established = false; }
@@ -72,7 +73,8 @@ namespace GreeklishSwitch
             if (t.Lang != lang) { Reset(); lang = t.Lang; }
 
             string current = t.Text, replacement;
-            Verdict v = Judge(t, current, out replacement);
+            bool fromRule;
+            Verdict v = Judge(t, current, out replacement, out fromRule);
             Correction result = null;
 
             if (v == Verdict.Switch)
@@ -83,7 +85,8 @@ namespace GreeklishSwitch
                     Original = string.Join(" ", pending.Select(p => p.Key)),
                     Replacement = string.Join(" ", pending.Select(p => p.Value)),
                     Word = Core(current) ?? current,
-                    To = LayoutMap.Other(t.Lang)
+                    To = LayoutMap.Other(t.Lang),
+                    FromRule = fromRule
                 };
                 pending.Clear();
                 lang = result.To;
@@ -113,18 +116,43 @@ namespace GreeklishSwitch
             Lang to = LayoutMap.Other(t.Lang);
             string other = LayoutMap.Render(t.Keys, to);
             if (current == null || other == null) return null;
+            string rule = ApplyRule(t);
             return new Correction
             {
                 Original = current,
-                Replacement = FixTarget(other, to) ?? other,
+                Replacement = !string.IsNullOrEmpty(rule) ? rule : FixTarget(other, to) ?? other,
                 Word = Core(current) ?? current,
                 To = to
             };
         }
 
-        Verdict Judge(Token t, string current, out string replacement)
+        /// <summary>
+        /// The whole text after applying the user's own word for these keys:
+        /// null if there is none, empty if the word must stay as it is.
+        /// </summary>
+        string ApplyRule(Token t)
+        {
+            string keys = new string(t.Keys.Select(k => char.ToLowerInvariant(k.C)).ToArray());
+            int a = 0, b = keys.Length;
+            while (a < b && Before.IndexOf(keys[a]) >= 0) a++;
+            while (b > a && After.IndexOf(keys[b - 1]) >= 0) b--;
+            string word = keys.Substring(a, b - a), after = keys.Substring(b);
+            string found = findRule(word, t.Lang);
+            // On the Greek layout the question mark is on Q.
+            if (found == null && t.Lang == Lang.En && word.Length > 1 && word[word.Length - 1] == 'q')
+            {
+                found = findRule(word.Substring(0, word.Length - 1), t.Lang);
+                after = ";" + after;
+            }
+            if (string.IsNullOrEmpty(found)) return found;
+            if (char.IsUpper(t.Keys[a].C)) found = Capital(found);
+            return keys.Substring(0, a) + found + after;
+        }
+
+        Verdict Judge(Token t, string current, out string replacement, out bool fromRule)
         {
             replacement = null;
+            fromRule = false;
             if (current == null) return Verdict.None;
 
             // Acronyms and names like iPhone: any capital after the first letter.
@@ -132,7 +160,9 @@ namespace GreeklishSwitch
             if (letters.Skip(1).Any(k => char.IsUpper(k.C))) return Verdict.None;
 
             string core = Core(current);
-            if (ignored((core ?? current).ToLowerInvariant())) return Verdict.None;
+            string rule = ApplyRule(t);
+            if (rule == "") return Verdict.None;
+            if (rule != null) { replacement = rule; fromRule = true; return Verdict.Switch; }
 
             Lang to = LayoutMap.Other(t.Lang);
             bool valid = core != null && IsPlausible(core, t.Lang);

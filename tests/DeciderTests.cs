@@ -18,9 +18,12 @@ namespace GreeklishSwitch
         }
 
         /// <summary>Types US-layout keys in a given layout; returns what ends up on screen.</summary>
-        static string Type(string keys, Lang lang, bool uncertain, params string[] ignore)
+        static string Type(string keys, Lang lang, bool uncertain, params string[] rules)
         {
-            var d = new Decider(dict, w => Array.IndexOf(ignore, w) >= 0);
+            // rules: typed text, result, typed text, result...
+            var own = new WordRules(lang);
+            for (int i = 0; i < rules.Length; i += 2) Check("rule " + rules[i], null, own.Add(rules[i], rules[i + 1]));
+            var d = new Decider(dict, (k, l) => l == own.From ? own.Find(k) : null);
             var screen = new StringBuilder();
             foreach (string word in keys.Split(' '))
             {
@@ -175,10 +178,37 @@ namespace GreeklishSwitch
             Check("uncertain short, settled", "την καλημέρα", Type("thn kalhmera", Lang.En, true));
             Check("uncertain long", "καλημέρα", Type("kalhmera", Lang.En, true));
 
-            Check("ignored", "kalhmera", Type("kalhmera", Lang.En, false, "kalhmera"));
+            Check("ignored", "kalhmera", Type("kalhmera", Lang.En, false, "kalhmera", ""));
+
+            // The user's own words
+            Check("own accent", "πότε θα", Type("pote ua", Lang.En, false, "pote", "πότε"));
+            Check("own, question mark", "πότε;", Type("poteq", Lang.En, false, "pote", "πότε"));
+            Check("own, punctuation", "(Πότε),", Type("(Pote),", Lang.En, false, "pote", "πότε"));
+            Check("own, ambiguous word", "και", Type("kai", Lang.En, false, "kai", "και"));
+            Check("own, after English", "hello και", Type("hello kai", Lang.En, false, "kai", "και"));
+            Check("own, unknown word", "gmail", Type("gmail", Lang.El, false, "γμαιλ", "gmail"));
+            Check("own, own capitals", "GitHub", Type("github", Lang.El, false, "γιτηθβ", "GitHub"));
+            Check("own, capital W", "What", Type("What", Lang.El, false, "ςηατ", "what"));
+            Check("own, several words", "με εκτίμηση", Type("mek", Lang.En, false, "mek", "με εκτίμηση"));
+            Check("own, accent typed", "καλημέρα", Type("kalhm;era", Lang.En, false, "kalhm;era", "καλημέρα"));
+            Check("own, only one direction", "kai", Type("kai", Lang.En, false, "xyz", "ξυζ"));
+            Check("ignored Greek", "ηελλο", Type("hello", Lang.El, false, "ηελλο", ""));
+
+            // What the window refuses
+            var bad = new WordRules(Lang.En);
+            Check("refuse empty", "True", (bad.Add("", "και") != null).ToString());
+            Check("refuse two words", "True", (bad.Add("kai na", "και να") != null).ToString());
+            Check("refuse wrong alphabet left", "True", (bad.Add("και", "και") != null).ToString());
+            Check("refuse wrong alphabet right", "True", (bad.Add("kai", "kai") != null).ToString());
+            Check("accept", null, bad.Add("kai", "και"));
+            Check("refuse duplicate", "True", (bad.Add("KAI", "κι") != null).ToString());
+
+            // Text to keys and back
+            foreach (string w in new[] { "καλημέρα", "ηελλο", "προϊόν", "ςηατ", "όλος;", "δον'τ" })
+                Check("keys " + w, w, LayoutMap.Show(LayoutMap.KeysFor(w, Lang.El), Lang.El));
 
             // Manual conversion
-            var d = new Decider(dict, w => false);
+            var d = new Decider(dict, (k, l) => null);
             var kai = new Token { Lang = Lang.En };
             foreach (char c in "kai") kai.Keys.Add(new Key(c, false));
             Check("force", "και", d.Force(kai).Replacement);

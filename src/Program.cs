@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Drawing;
 using System.Reflection;
 using System.Threading;
@@ -7,7 +6,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("GreeklishSwitch")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 namespace GreeklishSwitch
 {
@@ -24,6 +23,7 @@ namespace GreeklishSwitch
         static KeyboardHook hook;
         static NotifyIcon tray;
         static Icon active, paused;
+        static WordsForm words;
         static ToolStripMenuItem pauseItem, appItem, startItem;
 
         [STAThread]
@@ -50,6 +50,7 @@ namespace GreeklishSwitch
                 var ui = SynchronizationContext.Current;
                 ThreadPool.RegisterWaitForSingleObject(exit, (s, timedOut) => ui.Post(x => Application.Exit(), null), null, -1, true);
                 if (error != null) ShowSettingsError(error);
+                if (args.Length == 1 && args[0] == "--words") ShowWords();
                 Application.Run();
                 tray.Visible = false;
             }
@@ -83,8 +84,7 @@ namespace GreeklishSwitch
             menu.Items.Add(pauseItem);
             menu.Items.Add(appItem);
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Επεξεργασία εξαιρέσεων…", null, (s, e) => Process.Start("notepad.exe", "\"" + Settings.FilePath + "\""));
-            menu.Items.Add("Φόρτωση αλλαγών εξαιρέσεων", null, (s, e) => Report(settings.Load()));
+            menu.Items.Add("Οι λέξεις μου…", null, (s, e) => ShowWords());
             menu.Items.Add(startItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Έξοδος", null, (s, e) => Application.Exit());
@@ -101,6 +101,13 @@ namespace GreeklishSwitch
 
             tray = new NotifyIcon { Icon = active, Text = Title, ContextMenuStrip = menu, Visible = true };
             tray.DoubleClick += (s, e) => TogglePause();
+        }
+
+        static void ShowWords()
+        {
+            if (words == null || words.IsDisposed) { words = new WordsForm(settings); words.Show(); }
+            if (words.WindowState == FormWindowState.Minimized) words.WindowState = FormWindowState.Normal;
+            words.Activate();
         }
 
         static void TogglePause()

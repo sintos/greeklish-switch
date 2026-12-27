@@ -6,10 +6,66 @@ using System.Web.Script.Serialization;
 
 namespace GreeklishSwitch
 {
-    /// <summary>Excluded apps and ignored words, kept in settings.json next to the program.</summary>
+    /// <summary>
+    /// The user's own words: what is typed in one layout and what it should become.
+    /// An empty result means that the word is never changed.
+    /// </summary>
+    public class WordRules
+    {
+        // Looked up by keys pressed, so that it does not matter which layout shows them.
+        readonly Dictionary<string, string> results = new Dictionary<string, string>();
+        readonly SortedDictionary<string, string> shown = new SortedDictionary<string, string>(StringComparer.CurrentCulture);
+        public readonly Lang From;
+
+        public WordRules(Lang from) { From = from; }
+
+        /// <summary>Text and result of every rule, in alphabetical order.</summary>
+        public IEnumerable<KeyValuePair<string, string>> All { get { return shown; } }
+
+        /// <summary>Returns null, or why the pair cannot be added.</summary>
+        public string Add(string typed, string result)
+        {
+            typed = (typed ?? "").Trim().ToLowerInvariant();
+            result = (result ?? "").Trim();
+            string from = From == Lang.En ? "αγγλικά" : "ελληνικά", to = From == Lang.En ? "ελληνικά" : "αγγλικά";
+            if (typed == "") return "Λείπει η λέξη στην αριστερή στήλη.";
+            if (typed.IndexOf(' ') >= 0) return "Η αριστερή στήλη δέχεται μία λέξη, χωρίς κενά: «" + typed + "».";
+            string keys = LayoutMap.KeysFor(typed, From);
+            if (keys == null) return "Η λέξη «" + typed + "» πρέπει να είναι γραμμένη στα " + from + ".";
+            if (HasLetters(result, From)) return "Το «" + result + "» πρέπει να είναι γραμμένο στα " + to + ".";
+            if (results.ContainsKey(keys)) return "Η λέξη «" + typed + "» υπάρχει δύο φορές.";
+            results.Add(keys, result);
+            shown[typed] = result;
+            return null;
+        }
+
+        /// <summary>Null when there is no rule for these keys.</summary>
+        public string Find(string keys)
+        {
+            string r;
+            return results.TryGetValue(keys, out r) ? r : null;
+        }
+
+        public static bool IsGreek(char c) { return (c >= 'Ͱ' && c <= 'Ͽ' && char.IsLetter(c)); }
+
+        static bool HasLetters(string s, Lang l)
+        {
+            foreach (char c in s)
+                if (l == Lang.El ? IsGreek(c) : (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) return true;
+            return false;
+        }
+    }
+
+    /// <summary>Excluded apps and the user's words, kept in settings.json next to the program.</summary>
     class Settings
     {
-        class Data { public List<string> ExcludedApps { get; set; } public List<string> IgnoredWords { get; set; } }
+        class Data
+        {
+            public List<string> ExcludedApps { get; set; }
+            public Dictionary<string, string> GreekToEnglish { get; set; }
+            public Dictionary<string, string> EnglishToGreek { get; set; }
+            public List<string> IgnoredWords { get; set; }   // up to version 1.1: words that are never changed
+        }
 
         static readonly string[] DefaultApps =
         {
@@ -23,7 +79,8 @@ namespace GreeklishSwitch
 
         readonly object gate = new object();
         HashSet<string> apps = new HashSet<string>(DefaultApps);
-        HashSet<string> words = new HashSet<string>();
+        // Never modified once stored here: changes replace the whole object.
+        WordRules greek = new WordRules(Lang.El), english = new WordRules(Lang.En);
 
         /// <summary>Reads the file; keeps the current values and returns the error if it is not valid.</summary>
         public string Load()
@@ -33,20 +90,32 @@ namespace GreeklishSwitch
                 if (!File.Exists(FilePath)) return Save();
                 var d = new JavaScriptSerializer().Deserialize<Data>(File.ReadAllText(FilePath, Encoding.UTF8));
                 if (d == null) return "Το settings.json είναι άδειο.";
+                var el = new WordRules(Lang.El);
+                var en = new WordRules(Lang.En);
+                foreach (var p in d.GreekToEnglish ?? new Dictionary<string, string>()) el.Add(p.Key, p.Value);
+                foreach (var p in d.EnglishToGreek ?? new Dictionary<string, string>()) en.Add(p.Key, p.Value);
+                foreach (string w in d.IgnoredWords ?? new List<string>()) (LangOf(w) == Lang.El ? el : en).Add(w, "");
                 lock (gate)
                 {
-                    apps = Normalize(d.ExcludedApps);
-                    words = Normalize(d.IgnoredWords);
+                    if (d.ExcludedApps != null) apps = Normalize(d.ExcludedApps);
+                    greek = el;
+                    english = en;
                 }
-                return null;
+                return d.IgnoredWords != null ? Save() : null;
             }
             catch (Exception e) { return e.Message; }
+        }
+
+        static Lang LangOf(string word)
+        {
+            foreach (char c in word ?? "") if (WordRules.IsGreek(c) || c == '΄' || c == '΅' || c == '¨') return Lang.El;
+            return Lang.En;
         }
 
         static HashSet<string> Normalize(List<string> list)
         {
             var set = new HashSet<string>();
-            foreach (string s in list ?? new List<string>())
+            foreach (string s in list)
             {
                 if (s == null) continue;
                 string v = s.Trim().ToLowerInvariant();
@@ -59,31 +128,54 @@ namespace GreeklishSwitch
         string Save()
         {
             var sb = new StringBuilder("{\r\n");
+            var js = new JavaScriptSerializer();
             lock (gate)
             {
-                Append(sb, "ExcludedApps", apps); sb.Append(",\r\n");
-                Append(sb, "IgnoredWords", words); sb.Append("\r\n}\r\n");
+                var names = new List<string>(apps);
+                names.Sort(StringComparer.Ordinal);
+                Append(sb, "ExcludedApps", '[', ']', names.ConvertAll(a => js.Serialize(a)));
+                sb.Append(",\r\n");
+                foreach (WordRules r in new[] { greek, english })
+                {
+                    var lines = new List<string>();
+                    foreach (var p in r.All) lines.Add(js.Serialize(p.Key) + ": " + js.Serialize(p.Value));
+                    Append(sb, r.From == Lang.El ? "GreekToEnglish" : "EnglishToGreek", '{', '}', lines);
+                    sb.Append(r.From == Lang.El ? ",\r\n" : "\r\n}\r\n");
+                }
+                try { File.WriteAllText(FilePath, sb.ToString(), new UTF8Encoding(false)); return null; }
+                catch (Exception e) { return e.Message; }
             }
-            try { File.WriteAllText(FilePath, sb.ToString(), new UTF8Encoding(false)); return null; }
-            catch (Exception e) { return e.Message; }
         }
 
-        static void Append(StringBuilder sb, string name, HashSet<string> set)
+        static void Append(StringBuilder sb, string name, char open, char close, List<string> lines)
         {
-            var js = new JavaScriptSerializer();
-            var list = new List<string>(set);
-            list.Sort(StringComparer.Ordinal);
-            sb.Append("  \"" + name + "\": [");
-            for (int i = 0; i < list.Count; i++) sb.Append(i == 0 ? "\r\n    " : ",\r\n    ").Append(js.Serialize(list[i]));
-            sb.Append(list.Count == 0 ? "]" : "\r\n  ]");
+            sb.Append("  \"" + name + "\": " + open);
+            for (int i = 0; i < lines.Count; i++) sb.Append(i == 0 ? "\r\n    " : ",\r\n    ").Append(lines[i]);
+            sb.Append(lines.Count == 0 ? "" : "\r\n  ").Append(close);
         }
 
         public bool IsExcluded(string app) { lock (gate) return apps.Contains(app); }
-        public bool IsIgnored(string word) { lock (gate) return words.Contains(word); }
 
-        public string IgnoreWord(string word)
+        public WordRules Rules(Lang from) { lock (gate) return from == Lang.El ? greek : english; }
+
+        public string FindRule(string keys, Lang from) { return Rules(from).Find(keys); }
+
+        public string SetRules(WordRules newGreek, WordRules newEnglish)
         {
-            lock (gate) words.Add(word.ToLowerInvariant());
+            lock (gate) { greek = newGreek; english = newEnglish; }
+            return Save();
+        }
+
+        /// <summary>Never change this word again (after the user undid its correction).</summary>
+        public string IgnoreWord(string word, Lang from)
+        {
+            lock (gate)
+            {
+                var copy = new WordRules(from);
+                foreach (var p in Rules(from).All) copy.Add(p.Key, p.Value);
+                copy.Add(word, "");
+                if (from == Lang.El) greek = copy; else english = copy;
+            }
             return Save();
         }
 

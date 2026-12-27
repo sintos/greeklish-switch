@@ -13,12 +13,20 @@ namespace GreeklishSwitch
     /// </summary>
     class KeyboardHook
     {
-        class Undo { public string Original, Replacement, Word; public Lang Back; public ushort Separator; }
+        class Undo { public string Original, Replacement, Word; public Lang Back; public ushort Separator; public bool FromRule; }
 
+#if TESTBUILD
+        const int RenewMs = 500;     // stays in front of a real copy, which then sees no keys at all
+        static IntPtr Pass(int code, IntPtr w, IntPtr l) { return IntPtr.Zero; }
+#else
+        const int RenewMs = 60000;
+        static IntPtr Pass(int code, IntPtr w, IntPtr l) { return Native.CallNextHookEx(IntPtr.Zero, code, w, l); }
+#endif
         const int VK_BACK = 0x08, VK_TAB = 0x09, VK_RETURN = 0x0D, VK_CAPITAL = 0x14, VK_SPACE = 0x20;
 
-        static readonly HashSet<string> Browsers =
-            new HashSet<string> { "chrome", "msedge", "firefox", "brave", "opera", "vivaldi" };
+        /// <summary>Apps that complete what is typed with a selected suggestion (address bar, Excel cells).</summary>
+        static readonly HashSet<string> Suggesting =
+            new HashSet<string> { "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "excel" };
 
         readonly Settings settings;
         readonly FocusGuard guard = new FocusGuard();
@@ -37,6 +45,7 @@ namespace GreeklishSwitch
         bool caps, resetDecider;
         IntPtr focus;
         uint focusThread;
+        readonly uint ownProcess = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
         string app = "";
 
         public volatile bool Paused;
@@ -76,7 +85,7 @@ namespace GreeklishSwitch
 
         void Lookup(IDictionaryCheck dict)
         {
-            var decider = new Decider(dict, settings.IsIgnored);
+            var decider = new Decider(dict, settings.FindRule);
             while (true)
             {
                 work.WaitOne();
@@ -104,7 +113,7 @@ namespace GreeklishSwitch
             caps = (Native.GetKeyState(VK_CAPITAL) & 1) != 0;
             Install();
             // Windows silently drops a hook that was ever too slow, so it is renewed regularly.
-            var timer = new System.Windows.Forms.Timer { Interval = 60000 };
+            var timer = new System.Windows.Forms.Timer { Interval = RenewMs };
             timer.Tick += (s, e) => Install();
             timer.Start();
             Application.Run();
@@ -124,7 +133,7 @@ namespace GreeklishSwitch
         {
             int m = (int)w;
             if (code >= 0 && (m == Native.WM_LBUTTONDOWN || m == Native.WM_RBUTTONDOWN || m == Native.WM_MBUTTONDOWN)) Forget();
-            return Native.CallNextHookEx(IntPtr.Zero, code, w, l);
+            return Pass(code, w, l);
         }
 
         IntPtr OnKey(int code, IntPtr w, IntPtr l)
@@ -143,7 +152,7 @@ namespace GreeklishSwitch
                     if (swallow) return new IntPtr(1);
                 }
             }
-            return Native.CallNextHookEx(IntPtr.Zero, code, w, l);
+            return Pass(code, w, l);
         }
 
         /// <summary>The cursor may have moved: nothing we remember is reliable any more.</summary>
@@ -164,6 +173,7 @@ namespace GreeklishSwitch
 
             uint pid, thread;
             IntPtr window = FindFocus(out thread, out pid);
+            if (window != focus && CellEditorOpened(window)) focus = window;
             if (window != focus)
             {
                 focus = window;
@@ -172,6 +182,7 @@ namespace GreeklishSwitch
                 token.Uncertain = false;
             }
             focusThread = thread;
+            if (pid == ownProcess) { Forget(); return false; }   // the words window
             LastApp = app;
             Lang lang;
             if (settings.IsExcluded(app) || !Corrector.TryGetLang(Native.GetKeyboardLayout(thread), out lang))
@@ -193,6 +204,16 @@ namespace GreeklishSwitch
             if (!TryGetKey(vk, out key)) { Forget(); return false; }
             Append(key, lang);
             return false;
+        }
+
+        /// <summary>
+        /// Typing in an Excel cell moves the focus, after a key or two, from the grid to a separate
+        /// editor window, which already holds those keys: it is still the same word.
+        /// </summary>
+        bool CellEditorOpened(IntPtr window)
+        {
+            return app == "excel" && token.Keys.Count > 0 && Native.ClassName(focus) == "EXCEL7"
+                && Native.ClassName(window) == "EXCEL6";
         }
 
         static IntPtr FindFocus(out uint thread, out uint pid)
@@ -226,7 +247,7 @@ namespace GreeklishSwitch
             corrector.Start(new Corrector.Fix
             {
                 Delete = delete, Text = text, ThenPress = thenPress, To = to, Focus = focus, Thread = focusThread,
-                Browser = Browsers.Contains(app), ReleaseModifiers = releaseModifiers
+                Suggests = Suggesting.Contains(app), ReleaseModifiers = releaseModifiers
             });
         }
 
@@ -237,7 +258,7 @@ namespace GreeklishSwitch
                 Undo u = undo;
                 Forget();
                 Rewrite(u.Replacement.Length + 1, u.Original, u.Separator, u.Back, false);
-                string error = settings.IgnoreWord(u.Word);
+                string error = u.FromRule ? null : settings.IgnoreWord(u.Word, u.Back);
                 if (error != null && Failed != null) Failed("Δεν αποθηκεύτηκε η εξαίρεση: " + error);
                 return true;
             }
@@ -282,7 +303,7 @@ namespace GreeklishSwitch
             Rewrite(c.Original.Length, c.Replacement, (ushort)vk, c.To, false);
             if (space)
                 undo = new Undo { Original = c.Original, Replacement = c.Replacement, Word = c.Word,
-                                  Back = LayoutMap.Other(c.To), Separator = (ushort)vk };
+                                  Back = LayoutMap.Other(c.To), Separator = (ushort)vk, FromRule = c.FromRule };
             return true;
         }
 

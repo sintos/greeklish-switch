@@ -17,7 +17,7 @@ namespace GreeklishSwitch
             public int Delete;
             public string Text;
             public ushort ThenPress;        // 0 for none
-            public bool Browser, ReleaseModifiers;
+            public bool Suggests, ReleaseModifiers;
             public Lang To;
             public IntPtr Focus;
             public uint Thread;
@@ -29,7 +29,8 @@ namespace GreeklishSwitch
         public static readonly UIntPtr ReplayMagic = new UIntPtr(0x47524B54);
 
         const uint EXTENDED = 1, KEYUP = 2, UNICODE = 4;
-        const ushort VK_BACK = 0x08;
+        const ushort VK_BACK = 0x08, VK_SPACE = 0x20;
+        const char Filler = '¤';   // rare enough that no suggestion continues with it
         const int GapMs = 5, SettleMs = 30, SwitchTimeoutMs = 300;
 
         readonly object gate = new object();
@@ -113,19 +114,43 @@ namespace GreeklishSwitch
                     if (Native.IsDown(vk)) Send(Vk(vk, true));
 
             int delete = f.Delete;
-            if (f.Browser)
+            if (f.Suggests)
             {
-                // The address bar may hold a selected suggestion that would absorb the first Backspace.
-                if (!Press(Char(' ', false), Char(' ', true), window)) return;
+                // A selected suggestion would absorb the first Backspace, so it is typed over.
+                if (!Press(Char(Filler, false), Char(Filler, true), window)) return;
                 delete++;
             }
             for (int i = 0; i < delete; i++)
                 if (!Press(Vk(VK_BACK, false), Vk(VK_BACK, true), window)) return;
-            Thread.Sleep(SettleMs);
+            Settle(f.Focus);
             foreach (char c in f.Text)
                 if (!Press(Char(c, false), Char(c, true), window)) return;
+            if (f.Suggests && f.ThenPress != 0 && f.ThenPress != VK_SPACE)
+            {
+                // Enter or Tab would accept a suggestion for the new text that the user never saw.
+                if (!Press(Char(Filler, false), Char(Filler, true), window)) return;
+                if (!Press(Vk(VK_BACK, false), Vk(VK_BACK, true), window)) return;
+            }
             if (f.ThenPress != 0 && !Press(Vk(f.ThenPress, false), Vk(f.ThenPress, true), window)) return;
             SwitchLanguage(f.Focus, f.Thread, f.To);
+        }
+
+        /// <summary>
+        /// Lets the app finish the deletions. A busy app (PowerPoint) may otherwise insert the new
+        /// text first and then delete part of it, so this waits until it answers promptly twice.
+        /// </summary>
+        static void Settle(IntPtr focus)
+        {
+            int prompt = 0;
+            var total = System.Diagnostics.Stopwatch.StartNew();
+            while (prompt < 2 && total.ElapsedMilliseconds < 600)
+            {
+                Thread.Sleep(SettleMs);
+                IntPtr result;
+                var answer = System.Diagnostics.Stopwatch.StartNew();
+                Native.SendMessageTimeout(focus, 0, IntPtr.Zero, IntPtr.Zero, 2, 200, out result);   // WM_NULL
+                prompt = answer.ElapsedMilliseconds < 8 ? prompt + 1 : 0;
+            }
         }
 
         /// <summary>Stops the correction if the user moved to another window.</summary>
