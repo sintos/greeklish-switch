@@ -13,7 +13,7 @@ namespace GreeklishSwitch
     static class Program
     {
 #if TESTBUILD
-        const string Title = "GreeklishSwitchTest";   // lets the installer be tried next to a real copy
+        const string Title = "GreeklishSwitchTest";   // επιτρέπει να δοκιμαστεί η εγκατάσταση δίπλα σε κανονικό αντίγραφο
 #else
         const string Title = "GreeklishSwitch";
 #endif
@@ -37,7 +37,7 @@ namespace GreeklishSwitch
             {
                 if (!first) { MessageBox.Show("Η εφαρμογή τρέχει ήδη. Δες το εικονίδιο δίπλα στο ρολόι.", Title); return; }
                 Application.EnableVisualStyles();
-                Application.SetCompatibleTextRenderingDefault(false);   // the sharp text of current Windows apps
+                Application.SetCompatibleTextRenderingDefault(false);   // τα καθαρά γράμματα των σημερινών εφαρμογών των Windows
                 string error = settings.Load();
                 hook = new KeyboardHook(settings);
                 CreateTray();
@@ -58,7 +58,7 @@ namespace GreeklishSwitch
             }
         }
 
-        /// <summary>Used by the installer: asks a running copy to close and waits up to 5 seconds.</summary>
+        /// <summary>Το χρησιμοποιεί η εγκατάσταση: ζητά από το αντίγραφο που τρέχει να κλείσει και περιμένει έως 5 δευτερόλεπτα.</summary>
         static void CloseRunningCopy()
         {
             EventWaitHandle exit;

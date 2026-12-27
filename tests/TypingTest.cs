@@ -4,8 +4,8 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
-// Types real key events into its own window while GreeklishSwitch.exe is running.
-// Stops at once if another window comes to the front, so it never types elsewhere.
+// Στέλνει πραγματικά πλήκτρα στο δικό του παράθυρο, ενώ τρέχει το GreeklishSwitch.exe.
+// Σταματά αμέσως αν έρθει μπροστά άλλο παράθυρο, ώστε να μη γράψει ποτέ αλλού.
 static class TypingTest
 {
     [StructLayout(LayoutKind.Sequential)] struct KI { public ushort vk, scan; public uint flags, time; public UIntPtr extra; }
@@ -34,7 +34,7 @@ static class TypingTest
         foreach (int m in mods) Send(m, true);
         Thread.Sleep(delay);
     }
-    /// <summary>Characters are US-layout keys. '\b' Backspace, '\n' Enter, '\t' Tab, '^' Ctrl+Alt+Space.</summary>
+    /// <summary>Οι χαρακτήρες είναι πλήκτρα διάταξης ΗΠΑ. '\b' Backspace, '\n' Enter, '\t' Tab, '^' Ctrl+Alt+Space.</summary>
     static void Keys(string s)
     {
         foreach (char c in s)
@@ -53,7 +53,7 @@ static class TypingTest
         target = target ?? box;
         Ui(() =>
         {
-            // Moving focus away and back makes the app forget the previous case.
+            // Η εστίαση φεύγει και επιστρέφει, ώστε η εφαρμογή να ξεχάσει την προηγούμενη περίπτωση.
             form.ActiveControl = target == box ? secret : box;
             box.Text = secret.Text = "";
             return 0;

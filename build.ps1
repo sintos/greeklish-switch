@@ -1,8 +1,8 @@
-# Builds dist\GreeklishSwitch.exe with the C# compiler that ships with Windows.
-#   .\build.ps1          build the app
-#   .\build.ps1 -Test    also build and run the decision tests
-#   -Out <folder>        build somewhere else than dist
-#   -TestBuild           separate name, so that it can run next to a real copy
+﻿# Φτιάχνει το dist\GreeklishSwitch.exe με τον compiler C# που υπάρχει ήδη στα Windows.
+#   .\build.ps1          φτιάχνει την εφαρμογή
+#   .\build.ps1 -Test    φτιάχνει και τρέχει επιπλέον τους ελέγχους της λογικής απόφασης
+#   -Out <φάκελος>       αποθηκεύει αλλού αντί για το dist
+#   -TestBuild           με άλλο όνομα, ώστε να τρέχει δίπλα σε κανονικό αντίγραφο
 param([switch]$Test, [string]$Out, [switch]$TestBuild)
 $ErrorActionPreference = 'Stop'
 $fw  = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319'

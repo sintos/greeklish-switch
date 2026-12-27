@@ -5,8 +5,8 @@ using System.Windows.Automation;
 namespace GreeklishSwitch
 {
     /// <summary>
-    /// Asks Windows, off the hook thread, whether the focused field is a password.
-    /// Until the answer for the current word arrives, that word is not touched.
+    /// Ρωτά τα Windows, έξω από το thread του hook, αν το ενεργό πεδίο είναι πεδίο κωδικού.
+    /// Μέχρι να έρθει η απάντηση για την τρέχουσα λέξη, η λέξη δεν αλλάζει.
     /// </summary>
     class FocusGuard
     {
@@ -19,17 +19,17 @@ namespace GreeklishSwitch
             var t = new Thread(Loop) { IsBackground = true, Name = "FocusGuard" };
             t.SetApartmentState(ApartmentState.MTA);
             t.Start();
-            Request();   // the very first query is slow, so it is made before the user types
+            Request();   // το πρώτο ερώτημα είναι αργό, γι' αυτό γίνεται πριν αρχίσει να γράφει ο χρήστης
         }
 
-        /// <summary>Call at the first key of each word.</summary>
+        /// <summary>Καλείται στο πρώτο πλήκτρο κάθε λέξης.</summary>
         public void Request()
         {
             Interlocked.Increment(ref requested);
             wake.Set();
         }
 
-        /// <summary>Waits for the answer about the current word; false if none came in time.</summary>
+        /// <summary>Περιμένει την απάντηση για την τρέχουσα λέξη. False αν δεν ήρθε εγκαίρως.</summary>
         public bool WaitForAnswer(int ms)
         {
             for (int waited = 0; Volatile.Read(ref answered) != Volatile.Read(ref requested); waited += 5)
@@ -40,7 +40,7 @@ namespace GreeklishSwitch
             return true;
         }
 
-        /// <summary>No answer counts as unsafe.</summary>
+        /// <summary>Αν δεν υπάρχει απάντηση, το πεδίο δεν θεωρείται ασφαλές.</summary>
         public bool IsSafe { get { return WaitForAnswer(0) && !password; } }
         void Loop()
         {
@@ -49,7 +49,7 @@ namespace GreeklishSwitch
                 wake.WaitOne();
                 int id = Volatile.Read(ref requested);
                 bool result = false;
-                // Apps that do not support the query at all are treated as ordinary text.
+                // Εφαρμογές που δεν υποστηρίζουν καθόλου το ερώτημα αντιμετωπίζονται ως απλό κείμενο.
                 try { var e = AutomationElement.FocusedElement; result = e != null && e.Current.IsPassword; }
                 catch (Exception) { }
                 password = result;

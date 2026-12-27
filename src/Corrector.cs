@@ -6,9 +6,9 @@ using System.Threading;
 namespace GreeklishSwitch
 {
     /// <summary>
-    /// Rewrites text in the focused window and changes its keyboard language, on its own thread.
-    /// Some apps (the Windows 11 Notepad) lose keys that arrive all at once, so they are sent with
-    /// small gaps. Meanwhile the hook hands over what the user types, and it is replayed in order.
+    /// Ξαναγράφει κείμενο στο ενεργό παράθυρο και αλλάζει τη γλώσσα του πληκτρολογίου, σε δικό του thread.
+    /// Μερικές εφαρμογές (το Notepad των Windows 11) χάνουν πλήκτρα που φτάνουν όλα μαζί, γι' αυτό στέλνονται
+    /// με μικρά κενά. Στο μεταξύ το hook παραδίδει όσα γράφει ο χρήστης, και ξαναστέλνονται με τη σειρά.
     /// </summary>
     class Corrector
     {
@@ -16,23 +16,23 @@ namespace GreeklishSwitch
         {
             public int Delete;
             public string Text;
-            public ushort ThenPress;        // 0 for none
+            public ushort ThenPress;        // 0 για κανένα
             public bool Suggests, Slow, ReleaseModifiers;
             public Lang To;
             public IntPtr Focus;
             public uint Thread;
         }
 
-        /// <summary>Marks our corrections, which the hook ignores.</summary>
+        /// <summary>Σημαδεύει τις δικές μας διορθώσεις, που το hook αγνοεί.</summary>
         public static readonly UIntPtr Magic = new UIntPtr(0x47524B53);
-        /// <summary>Marks replayed user keys, which the hook handles as usual.</summary>
+        /// <summary>Σημαδεύει πλήκτρα του χρήστη που ξαναστέλνονται και που το hook χειρίζεται κανονικά.</summary>
         public static readonly UIntPtr ReplayMagic = new UIntPtr(0x47524B54);
 
         const uint EXTENDED = 1, KEYUP = 2, UNICODE = 4;
         const ushort VK_BACK = 0x08, VK_SPACE = 0x20;
-        const char Filler = '¤';   // rare enough that no suggestion continues with it
+        const char Filler = '¤';   // τόσο σπάνιος που καμία πρόταση συμπλήρωσης δεν συνεχίζει με αυτόν
         const int GapMs = 8, ReplayGapMs = 5, SettleMs = 30, SwitchTimeoutMs = 300;
-        // The Windows 11 Notepad needs this much, above all after a language change.
+        // Τόσο χρειάζεται το Notepad των Windows 11, κυρίως μετά από αλλαγή γλώσσας.
         const int SlowGapMs = 30, SlowReplayGapMs = 25, SlowSwitchMs = 120;
 
         readonly object gate = new object();
@@ -40,7 +40,7 @@ namespace GreeklishSwitch
         readonly AutoResetEvent wake = new AutoResetEvent(false), replayed = new AutoResetEvent(false);
         Fix next;
         Action before;
-        bool busy, slow;   // slow: for the app of the latest correction
+        bool busy, slow;   // slow: για την εφαρμογή της τελευταίας διόρθωσης
 
         public Corrector()
         {
@@ -49,14 +49,14 @@ namespace GreeklishSwitch
 
         public bool Busy { get { lock (gate) return busy; } }
 
-        /// <summary>Called from the hook; returns at once.</summary>
+        /// <summary>Καλείται από το hook και επιστρέφει αμέσως.</summary>
         public void Start(Fix fix)
         {
             lock (gate) { next = fix; busy = true; }
             wake.Set();
         }
 
-        /// <summary>Called from the hook for each user key event. True if it was kept for later.</summary>
+        /// <summary>Καλείται από το hook για κάθε πλήκτρο του χρήστη. True αν κρατήθηκε για αργότερα.</summary>
         public bool Hold(Native.KBDLLHOOKSTRUCT k, bool up)
         {
             lock (gate)
@@ -73,8 +73,8 @@ namespace GreeklishSwitch
         }
 
         /// <summary>
-        /// Called from the hook: keeps this key, and all that follow, until the wait is over;
-        /// then the hook gets them again.
+        /// Καλείται από το hook: κρατά αυτό το πλήκτρο και όσα ακολουθούν μέχρι να τελειώσει η αναμονή.
+        /// Μετά το hook τα παίρνει ξανά.
         /// </summary>
         public void Postpone(ushort vk, Action wait)
         {
@@ -91,7 +91,7 @@ namespace GreeklishSwitch
             wake.Set();
         }
 
-        /// <summary>Called from the hook when it has finished with a replayed key.</summary>
+        /// <summary>Καλείται από το hook όταν τελειώσει με ένα πλήκτρο που ξαναστάλθηκε.</summary>
         public void ReplayHandled() { replayed.Set(); }
 
         void Loop()
@@ -126,7 +126,7 @@ namespace GreeklishSwitch
                     }
                 }
                 if (fix != null) { Apply(fix); continue; }
-                // One at a time: a replayed key may itself start another correction.
+                // Ένα κάθε φορά: ένα πλήκτρο που ξαναστέλνεται μπορεί να ξεκινήσει άλλη διόρθωση.
                 replayed.Reset();
                 Send(key);
                 replayed.WaitOne(200);
@@ -139,22 +139,22 @@ namespace GreeklishSwitch
             slow = f.Slow;
             IntPtr window = Native.GetForegroundWindow();
             if (f.ReleaseModifiers)
-                // Alt goes first, while Ctrl is still held, so that no menu opens.
+                // Πρώτα αφήνεται το Alt, όσο το Ctrl είναι ακόμη πατημένο, για να μην ανοίξει κάποιο μενού.
                 foreach (ushort vk in new ushort[] { 0xA4, 0xA5, 0xA2, 0xA3 })
                     if (Native.IsDown(vk)) Send(Vk(vk, true));
 
             int delete = f.Delete;
             if (f.Suggests)
             {
-                // A selected suggestion would absorb the first Backspace, so it is typed over.
+                // Μια επιλεγμένη πρόταση θα απορροφούσε το πρώτο Backspace, οπότε γράφουμε από πάνω της.
                 if (!Press(Char(Filler, false), Char(Filler, true), window)) return;
                 delete++;
             }
             for (int i = 0; i < delete; i++)
                 if (!Press(Vk(VK_BACK, false), Vk(VK_BACK, true), window)) return;
             Settle(f.Focus);
-            // Before the text: Word marks each word with the language of the keyboard at that moment,
-            // and its spell checker would use the wrong dictionary.
+            // Πριν από το κείμενο: το Word σημειώνει κάθε λέξη με τη γλώσσα που έχει το πληκτρολόγιο εκείνη
+            // τη στιγμή, αλλιώς ο ορθογράφος του θα χρησιμοποιούσε λάθος λεξικό.
             SwitchLanguage(f.Focus, f.Thread, f.To);
             if (slow) Thread.Sleep(SlowSwitchMs);
             Settle(f.Focus);
@@ -162,17 +162,17 @@ namespace GreeklishSwitch
                 if (!Press(Char(c, false), Char(c, true), window)) return;
             if (f.Suggests && f.ThenPress != 0 && f.ThenPress != VK_SPACE)
             {
-                // Enter or Tab would accept a suggestion for the new text that the user never saw.
+                // Το Enter ή το Tab θα δεχόταν μια πρόταση για το νέο κείμενο που ο χρήστης δεν είδε ποτέ.
                 if (!Press(Char(Filler, false), Char(Filler, true), window)) return;
                 if (!Press(Vk(VK_BACK, false), Vk(VK_BACK, true), window)) return;
             }
             if (f.ThenPress != 0 && !Press(Vk(f.ThenPress, false), Vk(f.ThenPress, true), window)) return;
-            SwitchLanguage(f.Focus, f.Thread, f.To);   // in case the app went back by itself
+            SwitchLanguage(f.Focus, f.Thread, f.To);   // μήπως η εφαρμογή γύρισε πίσω μόνη της
         }
 
         /// <summary>
-        /// Lets the app finish the deletions. A busy app (PowerPoint) may otherwise insert the new
-        /// text first and then delete part of it, so this waits until it answers promptly twice.
+        /// Αφήνει την εφαρμογή να τελειώσει τις διαγραφές. Αν είναι απασχολημένη (PowerPoint), μπορεί να βάλει
+        /// πρώτα το νέο κείμενο και μετά να σβήσει ένα μέρος του. Γι' αυτό περιμένει δύο άμεσες απαντήσεις.
         /// </summary>
         static void Settle(IntPtr focus)
         {
@@ -188,7 +188,7 @@ namespace GreeklishSwitch
             }
         }
 
-        /// <summary>Stops the correction if the user moved to another window.</summary>
+        /// <summary>Σταματά τη διόρθωση αν ο χρήστης πήγε σε άλλο παράθυρο.</summary>
         bool Press(Native.INPUT down, Native.INPUT up, IntPtr window)
         {
             if (Native.GetForegroundWindow() != window) return false;
@@ -228,7 +228,7 @@ namespace GreeklishSwitch
             return primary == 0x08 || primary == 0x09;
         }
 
-        /// <summary>Asks the window to change language and waits until it does.</summary>
+        /// <summary>Ζητά από το παράθυρο να αλλάξει γλώσσα και περιμένει μέχρι να γίνει.</summary>
         static void SwitchLanguage(IntPtr hwnd, uint thread, Lang to)
         {
             Lang l;

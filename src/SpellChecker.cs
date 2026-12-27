@@ -8,7 +8,7 @@ namespace GreeklishSwitch
         bool IsWord(string word, Lang lang);
     }
 
-    /// <summary>The spell checker built into Windows (works offline).</summary>
+    /// <summary>Ο ορθογράφος που είναι ενσωματωμένος στα Windows (λειτουργεί χωρίς σύνδεση).</summary>
     public class SpellChecker : IDictionaryCheck
     {
         [ComImport, Guid("8E018A9D-2415-4677-BF08-794EA61F94BB"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

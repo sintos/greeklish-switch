@@ -7,22 +7,22 @@ using System.Web.Script.Serialization;
 namespace GreeklishSwitch
 {
     /// <summary>
-    /// The user's own words: what is typed in one layout and what it should become.
-    /// An empty result means that the word is never changed.
+    /// Οι λέξεις του χρήστη: τι γράφεται σε μια διάταξη και τι πρέπει να γίνει.
+    /// Κενό αποτέλεσμα σημαίνει ότι η λέξη δεν αλλάζει ποτέ.
     /// </summary>
     public class WordRules
     {
-        // Looked up by keys pressed, so that it does not matter which layout shows them.
+        // Η αναζήτηση γίνεται με τα πλήκτρα που πατήθηκαν, οπότε δεν έχει σημασία ποια διάταξη τα δείχνει.
         readonly Dictionary<string, string> results = new Dictionary<string, string>();
         readonly SortedDictionary<string, string> shown = new SortedDictionary<string, string>(StringComparer.CurrentCulture);
         public readonly Lang From;
 
         public WordRules(Lang from) { From = from; }
 
-        /// <summary>Text and result of every rule, in alphabetical order.</summary>
+        /// <summary>Κείμενο και αποτέλεσμα κάθε κανόνα, αλφαβητικά.</summary>
         public IEnumerable<KeyValuePair<string, string>> All { get { return shown; } }
 
-        /// <summary>Returns null, or why the pair cannot be added.</summary>
+        /// <summary>Επιστρέφει null, ή τον λόγο που δεν μπορεί να προστεθεί το ζευγάρι.</summary>
         public string Add(string typed, string result)
         {
             typed = (typed ?? "").Trim().ToLowerInvariant();
@@ -39,7 +39,7 @@ namespace GreeklishSwitch
             return null;
         }
 
-        /// <summary>Null when there is no rule for these keys.</summary>
+        /// <summary>Null όταν δεν υπάρχει κανόνας για αυτά τα πλήκτρα.</summary>
         public string Find(string keys)
         {
             string r;
@@ -56,7 +56,7 @@ namespace GreeklishSwitch
         }
     }
 
-    /// <summary>Excluded apps and the user's words, kept in settings.json next to the program.</summary>
+    /// <summary>Οι εξαιρούμενες εφαρμογές και οι λέξεις του χρήστη, στο settings.json δίπλα στο πρόγραμμα.</summary>
     class Settings
     {
         class Data
@@ -64,14 +64,14 @@ namespace GreeklishSwitch
             public List<string> ExcludedApps { get; set; }
             public Dictionary<string, string> GreekToEnglish { get; set; }
             public Dictionary<string, string> EnglishToGreek { get; set; }
-            public List<string> IgnoredWords { get; set; }   // up to version 1.1: words that are never changed
+            public List<string> IgnoredWords { get; set; }   // έως την έκδοση 1.1: λέξεις που δεν αλλάζουν ποτέ
         }
 
         static readonly string[] DefaultApps =
         {
-            // terminals
+            // τερματικά
             "windowsterminal", "openconsole", "conhost", "cmd", "powershell", "pwsh", "mintty", "wezterm-gui", "alacritty", "putty", "kitty",
-            // remote desktops and virtual machines
+            // απομακρυσμένες επιφάνειες και εικονικές μηχανές
             "mstsc", "msrdc", "anydesk", "teamviewer", "rustdesk", "vmware", "vmware-view", "vmconnect", "virtualboxvm"
         };
 
@@ -79,10 +79,10 @@ namespace GreeklishSwitch
 
         readonly object gate = new object();
         HashSet<string> apps = new HashSet<string>(DefaultApps);
-        // Never modified once stored here: changes replace the whole object.
+        // Δεν τροποποιείται ποτέ αφού αποθηκευτεί εδώ: κάθε αλλαγή αντικαθιστά όλο το αντικείμενο.
         WordRules greek = new WordRules(Lang.El), english = new WordRules(Lang.En);
 
-        /// <summary>Reads the file; keeps the current values and returns the error if it is not valid.</summary>
+        /// <summary>Διαβάζει το αρχείο. Αν δεν είναι έγκυρο, κρατά τις τρέχουσες τιμές και επιστρέφει το σφάλμα.</summary>
         public string Load()
         {
             try
@@ -166,7 +166,7 @@ namespace GreeklishSwitch
             return Save();
         }
 
-        /// <summary>Never change this word again (after the user undid its correction).</summary>
+        /// <summary>Να μην αλλάξει ποτέ ξανά αυτή η λέξη (αφού ο χρήστης αναίρεσε τη διόρθωσή της).</summary>
         public string IgnoreWord(string word, Lang from)
         {
             lock (gate)

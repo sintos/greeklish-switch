@@ -19,7 +19,7 @@ namespace GreeklishSwitch
         [StructLayout(LayoutKind.Sequential)]
         public struct KEYBDINPUT { public ushort vk, scan; public uint flags, time; public UIntPtr extra; }
 
-        // Explicit size: the native union is as large as MOUSEINPUT.
+        // Ρητό μέγεθος: το union των Windows είναι όσο το MOUSEINPUT.
         [StructLayout(LayoutKind.Explicit, Size = 40)]
         public struct INPUT
         {
@@ -73,7 +73,7 @@ namespace GreeklishSwitch
             return sb.ToString();
         }
 
-        /// <summary>Process name in lower case without ".exe", or "" if it cannot be read.</summary>
+        /// <summary>Το όνομα της διεργασίας με πεζά, χωρίς ".exe", ή "" αν δεν μπορεί να διαβαστεί.</summary>
         public static string ProcessName(uint pid)
         {
             IntPtr h = OpenProcess(0x1000, false, pid);   // PROCESS_QUERY_LIMITED_INFORMATION

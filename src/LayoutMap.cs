@@ -6,7 +6,7 @@ namespace GreeklishSwitch
 {
     public enum Lang { En, El }
 
-    /// <summary>A physical key press: the character a US layout gives, plus the Shift state.</summary>
+    /// <summary>Ένα πάτημα πλήκτρου: ο χαρακτήρας που δίνει η διάταξη ΗΠΑ και αν ήταν πατημένο το Shift.</summary>
     public struct Key
     {
         public char C;
@@ -14,7 +14,7 @@ namespace GreeklishSwitch
         public Key(char c, bool shift) { C = c; Shift = shift; }
     }
 
-    /// <summary>Renders the same physical keys in the US English and the standard Greek layout.</summary>
+    /// <summary>Αποδίδει τα ίδια πλήκτρα στην αγγλική διάταξη ΗΠΑ και στην τυπική ελληνική.</summary>
     public static class LayoutMap
     {
         const string Latin = "abcdefghijklmnoprstuvwxyz";
@@ -24,7 +24,7 @@ namespace GreeklishSwitch
 
         public static Lang Other(Lang l) { return l == Lang.En ? Lang.El : Lang.En; }
 
-        /// <summary>The accent a key starts in the Greek layout, or '\0' if it is not a dead key.</summary>
+        /// <summary>Ο τόνος που ξεκινά ένα πλήκτρο στην ελληνική διάταξη, ή '\0' αν δεν είναι νεκρό πλήκτρο.</summary>
         public static char DeadKey(Key k)
         {
             if (k.C == ';') return '΄';
@@ -44,7 +44,7 @@ namespace GreeklishSwitch
             return lower == k.C || g == 'ς' ? g : char.ToUpperInvariant(g);
         }
 
-        /// <summary>Combines an accent with a letter; '\0' if the layout has no such character.</summary>
+        /// <summary>Συνδυάζει έναν τόνο με ένα γράμμα. '\0' αν η διάταξη δεν έχει τέτοιο χαρακτήρα.</summary>
         public static char Combine(char dead, char c)
         {
             if (dead == '΄') { int i = Plain.IndexOf(c); return i < 0 ? '\0' : Tonos[i]; }
@@ -55,7 +55,7 @@ namespace GreeklishSwitch
             int j = "ιυ".IndexOf(c); return j < 0 ? '\0' : "ΐΰ"[j];
         }
 
-        /// <summary>The text these keys put on screen, or null if an accent is still pending.</summary>
+        /// <summary>Το κείμενο που βγάζουν αυτά τα πλήκτρα στην οθόνη, ή null αν εκκρεμεί ακόμη ένας τόνος.</summary>
         public static string Render(IList<Key> keys, Lang lang)
         {
             var sb = new StringBuilder();
@@ -83,7 +83,7 @@ namespace GreeklishSwitch
         }
 
         /// <summary>
-        /// The lower-case US-layout keys that give this text, or null if the layout cannot type it.
+        /// Τα πλήκτρα (πεζά, διάταξη ΗΠΑ) που δίνουν αυτό το κείμενο, ή null αν η διάταξη δεν μπορεί να το γράψει.
         /// </summary>
         public static string KeysFor(string text, Lang lang)
         {
@@ -108,7 +108,7 @@ namespace GreeklishSwitch
             return sb.ToString();
         }
 
-        /// <summary>What lower-case US-layout keys show in a layout.</summary>
+        /// <summary>Τι δείχνουν σε μια διάταξη τα πλήκτρα (πεζά, διάταξη ΗΠΑ).</summary>
         public static string Show(string keys, Lang lang)
         {
             var list = new List<Key>();

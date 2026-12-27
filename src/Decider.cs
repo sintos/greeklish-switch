@@ -4,16 +4,16 @@ using System.Linq;
 
 namespace GreeklishSwitch
 {
-    /// <summary>Everything typed between two blanks.</summary>
+    /// <summary>Όσα γράφτηκαν ανάμεσα σε δύο κενά.</summary>
     public class Token
     {
         public readonly List<Key> Keys = new List<Key>();
         public Lang Lang;
-        /// <summary>Typed right after a click or cursor move, so it may be part of an existing word.</summary>
+        /// <summary>Γράφτηκε αμέσως μετά από κλικ ή μετακίνηση του δρομέα, άρα μπορεί να είναι μέρος άλλης λέξης.</summary>
         public bool Uncertain;
-        /// <summary>We no longer know exactly what is on screen: never touch it.</summary>
+        /// <summary>Δεν ξέρουμε πια ακριβώς τι υπάρχει στην οθόνη: δεν την αγγίζουμε ποτέ.</summary>
         public bool Poisoned;
-        /// <summary>On-screen text, when a manual conversion made it differ from the keys.</summary>
+        /// <summary>Το κείμενο στην οθόνη, όταν μια χειροκίνητη μετατροπή το έκανε να διαφέρει από τα πλήκτρα.</summary>
         public string Shown;
 
         public string Text { get { return Shown ?? LayoutMap.Render(Keys, Lang); } }
@@ -21,14 +21,14 @@ namespace GreeklishSwitch
 
     public class Correction
     {
-        public string Original;     // what is on screen now
-        public string Replacement;  // what should be there
-        public string Word;         // the word that triggered it (goes to the ignore list on undo)
+        public string Original;     // τι υπάρχει τώρα στην οθόνη
+        public string Replacement;  // τι θα έπρεπε να υπάρχει
+        public string Word;         // η λέξη που την προκάλεσε (με αναίρεση μπαίνει στις εξαιρέσεις)
         public Lang To;
-        public bool FromRule;       // the user's own word, so undoing it must not overwrite it
+        public bool FromRule;       // λέξη του ίδιου του χρήστη, οπότε η αναίρεση δεν πρέπει να την αλλάξει
     }
 
-    /// <summary>Decides whether finished words were typed in the wrong layout. No Windows dependencies.</summary>
+    /// <summary>Αποφασίζει αν οι λέξεις γράφτηκαν με λάθος διάταξη. Δεν εξαρτάται από τα Windows.</summary>
     public class Decider
     {
         enum Verdict { None, Keep, Switch, Ambiguous }
@@ -40,9 +40,9 @@ namespace GreeklishSwitch
         readonly IDictionaryCheck dict;
         readonly Func<string, Lang, string> findRule;
 
-        // Ambiguous words waiting for the next word to settle them.
+        // Αμφίβολες λέξεις που περιμένουν την επόμενη για να ξεκαθαρίσουν.
         readonly List<KeyValuePair<string, string>> pending = new List<KeyValuePair<string, string>>();
-        // True once a word has confirmed that the current layout is the intended one.
+        // True μόλις μια λέξη επιβεβαιώσει ότι η τρέχουσα διάταξη είναι η σωστή.
         bool established;
         Lang lang;
 
@@ -67,7 +67,7 @@ namespace GreeklishSwitch
             return core;
         }
 
-        /// <summary>Call when a word is finished. Returns null when nothing should change.</summary>
+        /// <summary>Καλείται όταν τελειώσει μια λέξη. Επιστρέφει null όταν δεν πρέπει να αλλάξει τίποτα.</summary>
         public Correction Commit(Token t)
         {
             if (t.Lang != lang) { Reset(); lang = t.Lang; }
@@ -103,13 +103,13 @@ namespace GreeklishSwitch
                 if (v == Verdict.Keep) established = true;
             }
 
-            // A new sentence may well be in the other language.
+            // Μια νέα πρόταση μπορεί κάλλιστα να είναι στην άλλη γλώσσα.
             if (current != null && current.Length > 0 && ".!?".IndexOf(current[current.Length - 1]) >= 0)
                 established = false;
             return result;
         }
 
-        /// <summary>Manual conversion: always gives the other reading, with an accent if it is known.</summary>
+        /// <summary>Χειροκίνητη μετατροπή: δίνει πάντα την άλλη ανάγνωση, με τόνο αν είναι γνωστός.</summary>
         public Correction Force(Token t)
         {
             string current = t.Text;
@@ -127,8 +127,8 @@ namespace GreeklishSwitch
         }
 
         /// <summary>
-        /// The whole text after applying the user's own word for these keys:
-        /// null if there is none, empty if the word must stay as it is.
+        /// Όλο το κείμενο αφού εφαρμοστεί η λέξη που όρισε ο χρήστης για αυτά τα πλήκτρα:
+        /// null αν δεν υπάρχει, κενό αν η λέξη πρέπει να μείνει όπως είναι.
         /// </summary>
         string ApplyRule(Token t)
         {
@@ -138,7 +138,7 @@ namespace GreeklishSwitch
             while (b > a && After.IndexOf(keys[b - 1]) >= 0) b--;
             string word = keys.Substring(a, b - a), after = keys.Substring(b);
             string found = findRule(word, t.Lang);
-            // On the Greek layout the question mark is on Q.
+            // Στην ελληνική διάταξη το ερωτηματικό είναι στο Q.
             if (found == null && t.Lang == Lang.En && word.Length > 1 && word[word.Length - 1] == 'q')
             {
                 found = findRule(word.Substring(0, word.Length - 1), t.Lang);
@@ -155,7 +155,7 @@ namespace GreeklishSwitch
             fromRule = false;
             if (current == null) return Verdict.None;
 
-            // Acronyms and names like iPhone: any capital after the first letter.
+            // Ακρωνύμια και ονόματα όπως iPhone: κάποιο κεφαλαίο μετά το πρώτο γράμμα.
             var letters = t.Keys.Where(k => char.IsLetter(k.C)).ToList();
             if (letters.Skip(1).Any(k => char.IsUpper(k.C))) return Verdict.None;
 
@@ -174,7 +174,7 @@ namespace GreeklishSwitch
             return Verdict.Switch;
         }
 
-        /// <summary>The text with its word accented, or null when it holds no known word.</summary>
+        /// <summary>Το κείμενο με τονισμένη τη λέξη του, ή null όταν δεν περιέχει γνωστή λέξη.</summary>
         string FixTarget(string text, Lang l)
         {
             string core = Core(text);
@@ -189,7 +189,7 @@ namespace GreeklishSwitch
 
         static string Capital(string s) { return char.ToUpperInvariant(s[0]) + s.Substring(1); }
 
-        /// <summary>Strict: is this surely a word? Used before changing what the user typed.</summary>
+        /// <summary>Αυστηρός έλεγχος: είναι σίγουρα λέξη; Χρησιμοποιείται πριν αλλάξει όσα έγραψε ο χρήστης.</summary>
         string FindWord(string core, Lang l)
         {
             string lower = core.ToLowerInvariant();
@@ -207,7 +207,7 @@ namespace GreeklishSwitch
             return found == null ? null : (capital ? Capital(found) : found);
         }
 
-        /// <summary>Lenient: could this be what the user meant? Used to leave text alone.</summary>
+        /// <summary>Επιεικής έλεγχος: μπορεί να το εννοούσε ο χρήστης; Χρησιμοποιείται για να μείνει το κείμενο ως έχει.</summary>
         bool IsPlausible(string core, Lang l)
         {
             string lower = core.ToLowerInvariant();
@@ -232,8 +232,8 @@ namespace GreeklishSwitch
             string preferred = CommonWords.PreferredAccent(lower);
             if (preferred != null) return preferred;
 
-            // Words of one syllable carry no accent. The dictionary also accepts some longer
-            // words without one ("δρομος"), so for those an accented form is looked up first.
+            // Οι μονοσύλλαβες λέξεις δεν παίρνουν τόνο. Το λεξικό δέχεται και κάποιες μεγαλύτερες
+            // χωρίς τόνο («δρομος»), οπότε σε αυτές αναζητείται πρώτα η τονισμένη μορφή.
             bool exact = dict.IsWord(lower, Lang.El);
             if (exact && VowelGroups(lower) < 2) return lower;
 
@@ -255,7 +255,7 @@ namespace GreeklishSwitch
             return groups;
         }
 
-        /// <summary>The only accented form in the dictionary, the text as typed if there are several, or null.</summary>
+        /// <summary>Η μοναδική τονισμένη μορφή στο λεξικό, το κείμενο όπως γράφτηκε αν υπάρχουν πολλές, ή null.</summary>
         string Accented(string lower, bool asName)
         {
             string only = null;

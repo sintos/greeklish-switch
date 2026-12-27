@@ -1,7 +1,7 @@
-# Builds GreeklishSwitch-<version>.msi with the Windows Installer engine; no extra tools needed.
-#   .\installer\build-msi.ps1                 builds the app and dist\GreeklishSwitch-<version>.msi
-#   -TestBuild                                separate name, folder and codes, to try it next to a real copy
-# The package installs for the current user only, so it asks for no administrator rights.
+﻿# Φτιάχνει το GreeklishSwitch-<έκδοση>.msi με τον Windows Installer, χωρίς άλλα εργαλεία.
+#   .\installer\build-msi.ps1                 φτιάχνει την εφαρμογή και το dist\GreeklishSwitch-<έκδοση>.msi
+#   -TestBuild                                με άλλο όνομα, φάκελο και κωδικούς, για δοκιμή δίπλα σε κανονικό αντίγραφο
+# Εγκαθίσταται μόνο για τον τρέχοντα χρήστη, οπότε δεν ζητά δικαιώματα διαχειριστή.
 param([string]$Out, [switch]$TestBuild)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -15,7 +15,7 @@ $version = ([version]$info.VersionInfo.FileVersion).ToString(3)
 $msi = Join-Path $Out "$name-$version.msi"
 if (Test-Path $msi) { Remove-Item $msi }
 
-# Codes that must stay the same between versions are derived from fixed names.
+# Οι κωδικοί που πρέπει να μένουν ίδιοι σε όλες τις εκδόσεις προκύπτουν από σταθερά ονόματα.
 function Get-FixedGuid([string]$key) {
     $md5 = [Security.Cryptography.MD5]::Create()
     '{' + (New-Object Guid (,$md5.ComputeHash([Text.Encoding]::UTF8.GetBytes("$name/$key")))).ToString().ToUpper() + '}'
@@ -23,18 +23,18 @@ function Get-FixedGuid([string]$key) {
 $productCode = '{' + [guid]::NewGuid().ToString().ToUpper() + '}'
 $upgradeCode = Get-FixedGuid 'upgrade'
 
-# --- cabinet with the program
+# --- συμπιεσμένο αρχείο (cabinet) με το πρόγραμμα
 $work = Join-Path ([IO.Path]::GetTempPath()) ('gsmsi_' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $work | Out-Null
 try {
     & makecab.exe /D CompressionType=LZX $exe (Join-Path $work 'app.cab') | Out-Null
     if ($LASTEXITCODE) { throw 'makecab failed' }
-    # makecab stores the file name; the package looks it up by its File key, so the two are equal.
+    # Το makecab αποθηκεύει το όνομα του αρχείου και το πακέτο το αναζητά με το κλειδί File, άρα τα δύο είναι ίδια.
     $fileKey = 'GreeklishSwitch.exe'
 
-    # --- database
+    # --- βάση δεδομένων
     $installer = New-Object -ComObject WindowsInstaller.Installer
-    # COM rejects values that PowerShell has wrapped, so they are unwrapped first.
+    # Το COM δεν δέχεται τιμές που έχει «τυλίξει» η PowerShell, οπότε πρώτα ξετυλίγονται.
     function Get-Raw($values) {
         $raw = New-Object 'object[]' @($values).Count
         for ($i = 0; $i -lt $raw.Length; $i++) { if ($null -ne $values[$i]) { $raw[$i] = $values[$i].PSObject.BaseObject } }
@@ -47,7 +47,7 @@ try {
     function Set-Com($object, [string]$property, $arguments) {
         [void]$object.GetType().InvokeMember($property, 'SetProperty', $null, $object, (Get-Raw $arguments))
     }
-    $db = Invoke-Com $installer 'OpenDatabase' @($msi, 3)   # create
+    $db = Invoke-Com $installer 'OpenDatabase' @($msi, 3)   # δημιουργία
 
     function Invoke-Sql([string]$sql, $record) {
         $view = Invoke-Com $db 'OpenView' @($sql)
@@ -56,7 +56,7 @@ try {
         [void][Runtime.InteropServices.Marshal]::ReleaseComObject($view)
     }
     function New-Table([string]$table, [string]$columns, [string]$key) { Invoke-Sql "CREATE TABLE ``$table`` ($columns PRIMARY KEY $key)" }
-    # Values: strings, integers, $null, or a FileInfo for a stream.
+    # Τιμές: κείμενα, ακέραιοι, $null ή FileInfo για δεδομένα αρχείου.
     function Add-Row([string]$table, [string[]]$columns, $values) {
         $record = Invoke-Com $installer 'CreateRecord' @($values.Count)
         for ($i = 0; $i -lt $values.Count; $i++) {
@@ -97,7 +97,7 @@ try {
     $properties = [ordered]@{
         ProductCode = $productCode; UpgradeCode = $upgradeCode; ProductName = $name; ProductVersion = $version
         Manufacturer = 'GreeklishSwitch'; ProductLanguage = '1032'
-        LIMITUI = '1'               # plain progress window, no wizard
+        LIMITUI = '1'               # απλό παράθυρο προόδου, χωρίς οδηγό
         ARPNOMODIFY = '1'; ARPPRODUCTICON = 'app.ico'
         MSIRMSHUTDOWN = '0'
         SecureCustomProperties = 'NEWERFOUND;OLDPRODUCT'
@@ -111,10 +111,10 @@ try {
     Add-Row 'Directory' $dir @('INSTALLDIR', 'ProgramsDir', "GREEKL~1|$name")
     Add-Row 'Directory' $dir @('ProgramMenuFolder', 'TARGETDIR', '.')
 
-    # Attribute 4: the key path is a registry value, as Windows requires for per-user files.
+    # Ιδιότητα 4: το key path είναι τιμή του μητρώου, όπως απαιτούν τα Windows για αρχεία ανά χρήστη.
     $comp = @('Component', 'ComponentId', 'Directory_', 'Attributes', 'Condition', 'KeyPath')
     Add-Row 'Component' $comp @('App', (Get-FixedGuid 'app'), 'INSTALLDIR', 4, $null, 'InstallPath')
-    # On an upgrade, start with Windows only if the user still had that turned on.
+    # Σε αναβάθμιση, η εκκίνηση με τα Windows μένει μόνο αν ο χρήστης την είχε ακόμη ενεργή.
     Add-Row 'Component' $comp @('Startup', (Get-FixedGuid 'startup'), 'INSTALLDIR', 4, 'OLDSTARTUP OR NOT OLDPRODUCT', 'Startup')
 
     Add-Row 'Feature' @('Feature', 'Feature_Parent', 'Title', 'Description', 'Display', 'Level', 'Directory_', 'Attributes') @('Main', $null, $name, $null, 1, 1, 'INSTALLDIR', 0)
@@ -133,19 +133,19 @@ try {
 
     Add-Row 'Shortcut' @('Shortcut', 'Directory_', 'Name', 'Component_', 'Target', 'Arguments', 'Description', 'Hotkey', 'Icon_', 'IconIndex', 'ShowCmd', 'WkDir') @('StartMenu', 'ProgramMenuFolder', "GREEKL~1|$name", 'App', '[INSTALLDIR]GreeklishSwitch.exe', $null, $null, $null, 'app.ico', 0, 1, 'INSTALLDIR')
     Add-Row 'Icon' @('Name', 'Data') @('app.ico', (Get-Item (Join-Path $root 'src\app.ico')))
-    # Removes the folder on uninstall, if it is empty (settings.json is kept).
+    # Αφαιρεί τον φάκελο στην απεγκατάσταση, αν είναι άδειος (το settings.json διατηρείται).
     Add-Row 'RemoveFile' @('FileKey', 'Component_', 'FileName', 'DirProperty', 'InstallMode') @('RemoveDir', 'App', $null, 'INSTALLDIR', 2)
 
     $up = @('UpgradeCode', 'VersionMin', 'VersionMax', 'Language', 'Attributes', 'Remove', 'ActionProperty')
-    Add-Row 'Upgrade' $up @($upgradeCode, $null, $version, $null, 512, $null, 'OLDPRODUCT')   # up to and including this version
-    Add-Row 'Upgrade' $up @($upgradeCode, $version, $null, $null, 2, $null, 'NEWERFOUND')     # newer: only detect
+    Add-Row 'Upgrade' $up @($upgradeCode, $null, $version, $null, 512, $null, 'OLDPRODUCT')   # έως και αυτή την έκδοση
+    Add-Row 'Upgrade' $up @($upgradeCode, $version, $null, $null, 2, $null, 'NEWERFOUND')     # νεότερη: μόνο εντοπισμός
     Add-Row 'LaunchCondition' @('Condition', 'Description') @('Installed OR NOT NEWERFOUND', 'A newer version of [ProductName] is already installed.')
 
-    # The program itself closes a running copy (--exit) before files are replaced or removed.
+    # Το ίδιο το πρόγραμμα κλείνει το αντίγραφο που τρέχει (--exit) πριν αλλάξουν ή αφαιρεθούν αρχεία.
     Add-Row 'Binary' @('Name', 'Data') @('AppExe', $info)
     $ca = @('Action', 'Type', 'Source', 'Target')
-    Add-Row 'CustomAction' $ca @('CloseRunning', 66, 'AppExe', '--exit')      # exe in Binary, ignore result
-    Add-Row 'CustomAction' $ca @('StartApp', 210, $fileKey, '')              # installed exe, do not wait
+    Add-Row 'CustomAction' $ca @('CloseRunning', 66, 'AppExe', '--exit')      # το exe είναι στον πίνακα Binary, το αποτέλεσμα αγνοείται
+    Add-Row 'CustomAction' $ca @('StartApp', 210, $fileKey, '')              # το εγκατεστημένο exe, χωρίς αναμονή
 
     $seq = @('Action', 'Condition', 'Sequence')
     $execute = @(
@@ -165,15 +165,15 @@ try {
         @('InstallValidate', $null, 1400), @('InstallInitialize', $null, 1500), @('InstallAdminPackage', $null, 3900),
         @('InstallFiles', $null, 4000), @('InstallFinalize', $null, 6600))) { Add-Row 'AdminExecuteSequence' $seq $r }
 
-    # --- summary information
+    # --- στοιχεία σύνοψης
     $summary = $db.GetType().InvokeMember('SummaryInformation', 'GetProperty', $null, $db, @(20))
     Set-Com $summary 'Property' @(2, 'Installation Database')
     Set-Com $summary 'Property' @(3, "$name $version")
     Set-Com $summary 'Property' @(4, 'GreeklishSwitch')
     Set-Com $summary 'Property' @(7, 'x64;1032')
     Set-Com $summary 'Property' @(9, ('{' + [guid]::NewGuid().ToString().ToUpper() + '}'))
-    Set-Com $summary 'Property' @(14, 500)   # needs Windows Installer 5
-    Set-Com $summary 'Property' @(15, 10)    # compressed (2) + no elevation (8)
+    Set-Com $summary 'Property' @(14, 500)   # χρειάζεται Windows Installer 5
+    Set-Com $summary 'Property' @(15, 10)    # συμπιεσμένο (2) + χωρίς δικαιώματα διαχειριστή (8)
     [void](Invoke-Com $summary 'Persist' $null)
     [void](Invoke-Com $db 'Commit' $null)
     foreach ($o in $summary, $db, $installer) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($o) }

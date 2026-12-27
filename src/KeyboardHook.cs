@@ -7,16 +7,16 @@ using System.Windows.Forms;
 namespace GreeklishSwitch
 {
     /// <summary>
-    /// Follows the keys of the word being typed. When it ends, asks the Decider and,
-    /// if needed, holds back the space or Enter until the text is corrected.
-    /// Only the last few words are kept, in memory.
+    /// Παρακολουθεί τα πλήκτρα της λέξης που γράφεται. Όταν τελειώσει, ρωτά τον Decider και,
+    /// αν χρειάζεται, κρατά το κενό ή το Enter μέχρι να διορθωθεί το κείμενο.
+    /// Κρατά μόνο τις τελευταίες λίγες λέξεις, στη μνήμη.
     /// </summary>
     class KeyboardHook
     {
         class Undo { public string Original, Replacement, Word; public Lang Back; public ushort Separator; public bool FromRule; }
 
 #if TESTBUILD
-        const int RenewMs = 100, QuietMs = 100, CheckMs = 20;     // stays in front of a real copy, which then sees no keys at all
+        const int RenewMs = 100, QuietMs = 100, CheckMs = 20;     // μένει μπροστά από ένα κανονικό αντίγραφο, που έτσι δεν βλέπει πλήκτρα
         static IntPtr Pass(int code, IntPtr w, IntPtr l) { return IntPtr.Zero; }
 #else
         const int RenewMs = 60000, QuietMs = 1000, CheckMs = 1000;
@@ -24,23 +24,23 @@ namespace GreeklishSwitch
 #endif
         const int VK_BACK = 0x08, VK_TAB = 0x09, VK_RETURN = 0x0D, VK_CAPITAL = 0x14, VK_SPACE = 0x20;
 
-        /// <summary>Apps that complete what is typed with a selected suggestion (address bar, Excel cells).</summary>
+        /// <summary>Εφαρμογές που συμπληρώνουν όσα γράφονται με επιλεγμένη πρόταση (γραμμή διευθύνσεων, κελιά Excel).</summary>
         static readonly HashSet<string> Suggesting =
             new HashSet<string> { "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "excel" };
 
         readonly Settings settings;
         readonly FocusGuard guard = new FocusGuard();
         readonly Corrector corrector = new Corrector();
-        readonly Native.HookProc keyProc, mouseProc;   // fields, so they are not garbage collected
+        readonly Native.HookProc keyProc, mouseProc;   // πεδία, για να μην τα αφαιρέσει ο garbage collector
         IntPtr keyHook, mouseHook;
 
-        // Dictionary lookups run on their own thread: COM calls are not always allowed inside a hook.
+        // Η αναζήτηση στο λεξικό γίνεται σε δικό της thread: οι κλήσεις COM δεν επιτρέπονται πάντα μέσα σε hook.
         readonly AutoResetEvent work = new AutoResetEvent(false);
         volatile Job job;
         class Job { public Func<Decider, Correction> Run; public Correction Result; public readonly ManualResetEvent Done = new ManualResetEvent(false); }
 
         Token token = new Token();
-        Token last;            // the previous word, if exactly one space followed it
+        Token last;            // η προηγούμενη λέξη, αν την ακολούθησε ακριβώς ένα κενό
         Undo undo;
         bool caps, resetDecider;
         int lastKeyTime, renewTime;
@@ -50,7 +50,7 @@ namespace GreeklishSwitch
         string app = "";
 
         public volatile bool Paused;
-        /// <summary>The app the user last typed in.</summary>
+        /// <summary>Η εφαρμογή στην οποία έγραψε τελευταία ο χρήστης.</summary>
         public volatile string LastApp = "";
         public event Action<string> Failed;
 
@@ -63,7 +63,7 @@ namespace GreeklishSwitch
 
         public void Start()
         {
-            // Created here so that a missing dictionary is reported at start-up.
+            // Δημιουργείται εδώ, ώστε αν λείπει λεξικό να φανεί στην εκκίνηση.
             var ready = new ManualResetEvent(false);
             Exception error = null;
             var worker = new Thread(() =>
@@ -97,7 +97,7 @@ namespace GreeklishSwitch
             }
         }
 
-        /// <summary>Runs on the dictionary thread. Gives up after 100 ms so that typing never stalls.</summary>
+        /// <summary>Τρέχει στο thread του λεξικού. Σταματά μετά από 100 ms, ώστε να μην κολλά ποτέ η πληκτρολόγηση.</summary>
         Correction Ask(Func<Decider, Correction> run)
         {
             bool reset = resetDecider;
@@ -113,8 +113,8 @@ namespace GreeklishSwitch
         {
             caps = (Native.GetKeyState(VK_CAPITAL) & 1) != 0;
             Install();
-            // Windows silently drops a hook that was ever too slow, so it is renewed regularly.
-            // Only between words: a key pressed at the moment of the change could slip past.
+            // Τα Windows αφαιρούν σιωπηλά ένα hook που άργησε έστω και μία φορά, γι' αυτό ανανεώνεται τακτικά.
+            // Μόνο ανάμεσα σε λέξεις: ένα πλήκτρο που πατιέται τη στιγμή της αλλαγής μπορεί να ξεφύγει.
             var timer = new System.Windows.Forms.Timer { Interval = CheckMs };
             timer.Tick += (s, e) =>
             {
@@ -128,7 +128,7 @@ namespace GreeklishSwitch
         void Install()
         {
             renewTime = Environment.TickCount;
-            // The new hook goes in before the old one is removed, so that no key slips past.
+            // Το νέο hook μπαίνει πριν αφαιρεθεί το παλιό, για να μην ξεφύγει κανένα πλήκτρο.
             IntPtr oldKeys = keyHook, oldMouse = mouseHook;
             IntPtr module = Native.GetModuleHandle(null);
             keyHook = Native.SetWindowsHookEx(Native.WH_KEYBOARD_LL, keyProc, module, 0);
@@ -165,7 +165,7 @@ namespace GreeklishSwitch
             return Pass(code, w, l);
         }
 
-        /// <summary>The cursor may have moved: nothing we remember is reliable any more.</summary>
+        /// <summary>Ο δρομέας μπορεί να μετακινήθηκε: τίποτα από όσα θυμόμαστε δεν είναι πια αξιόπιστο.</summary>
         void Forget()
         {
             token = new Token { Uncertain = true };
@@ -174,7 +174,7 @@ namespace GreeklishSwitch
             resetDecider = true;
         }
 
-        /// <summary>Returns true to hold the key back.</summary>
+        /// <summary>Επιστρέφει true για να κρατηθεί το πλήκτρο.</summary>
         bool OnKeyDown(int vk, bool replay)
         {
             if (vk == VK_CAPITAL) { caps = !caps; return false; }
@@ -192,7 +192,7 @@ namespace GreeklishSwitch
                 token.Uncertain = false;
             }
             focusThread = thread;
-            if (pid == ownProcess) { Forget(); return false; }   // the words window
+            if (pid == ownProcess) { Forget(); return false; }   // το παράθυρο με τις λέξεις
             LastApp = app;
             Lang lang;
             if (settings.IsExcluded(app) || !Corrector.TryGetLang(Native.GetKeyboardLayout(thread), out lang))
@@ -203,7 +203,7 @@ namespace GreeklishSwitch
 
             bool ctrl = Native.IsDown(0x11), alt = Native.IsDown(0x12), win = Native.IsDown(0x5B) || Native.IsDown(0x5C);
             if (ctrl && alt && !win && vk == VK_SPACE) return ConvertManually();
-            if (ctrl && alt) { token.Poisoned = true; undo = null; return false; }   // AltGr characters
+            if (ctrl && alt) { token.Poisoned = true; undo = null; return false; }   // χαρακτήρες AltGr
             if (ctrl || alt || win) { Forget(); return false; }
 
             if (vk == VK_BACK) return Backspace();
@@ -217,8 +217,8 @@ namespace GreeklishSwitch
         }
 
         /// <summary>
-        /// Typing in an Excel cell moves the focus, after a key or two, from the grid to a separate
-        /// editor window, which already holds those keys: it is still the same word.
+        /// Όταν γράφεις σε κελί του Excel, η εστίαση περνά μετά από ένα-δύο πλήκτρα από το πλέγμα σε ξεχωριστό
+        /// παράθυρο επεξεργασίας, που έχει ήδη αυτά τα πλήκτρα: είναι ακόμη η ίδια λέξη.
         /// </summary>
         bool CellEditorOpened(IntPtr window)
         {
@@ -280,7 +280,7 @@ namespace GreeklishSwitch
             keys.RemoveAt(keys.Count - 1);
             if (token.Lang == Lang.El && keys.Count > 0 && LayoutMap.DeadKey(keys[keys.Count - 1]) != '\0')
                 keys.RemoveAt(keys.Count - 1);
-            // One character left the screen; if our keys disagree, stop following this word.
+            // Έφυγε ένας χαρακτήρας από την οθόνη. Αν τα πλήκτρα μας δεν συμφωνούν, σταματάμε να ακολουθούμε τη λέξη.
             string after = token.Shown == null ? token.Text : null;
             if (before == null || after == null || after.Length != before.Length - 1) token.Poisoned = true;
             else if (keys.Count == 0) token = new Token { Uncertain = token.Uncertain };
@@ -289,7 +289,7 @@ namespace GreeklishSwitch
 
         bool EndWord(int vk, bool replay)
         {
-            // Is this a password field? If Windows has not answered yet, the key waits, not the hook.
+            // Είναι πεδίο κωδικού; Αν τα Windows δεν απάντησαν ακόμη, περιμένει το πλήκτρο, όχι το hook.
             if (!replay && token.Keys.Count > 0 && !token.Poisoned && !guard.WaitForAnswer(20))
             {
                 corrector.Postpone((ushort)vk, () => guard.WaitForAnswer(1000));
@@ -302,7 +302,7 @@ namespace GreeklishSwitch
 
             if (t.Poisoned || t.Keys.Count == 0 || !guard.IsSafe) { resetDecider = true; return false; }
 
-            if (t.Shown != null)   // converted by hand: the user has decided
+            if (t.Shown != null)   // μετατράπηκε με το χέρι: ο χρήστης έχει αποφασίσει
             {
                 resetDecider = true;
                 if (space) last = t;
@@ -323,7 +323,7 @@ namespace GreeklishSwitch
             return true;
         }
 
-        /// <summary>Ctrl+Alt+Space: turns the last word into the other language, or back.</summary>
+        /// <summary>Ctrl+Alt+Space: γυρίζει την τελευταία λέξη στην άλλη γλώσσα, ή πίσω.</summary>
         bool ConvertManually()
         {
             undo = null;

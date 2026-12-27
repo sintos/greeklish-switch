@@ -5,8 +5,8 @@ using System.Linq;
 namespace GreeklishSwitch
 {
     /// <summary>
-    /// Common words of 1-3 letters. The Windows spell checker accepts far too many
-    /// short letter combinations, so for these lengths this list decides.
+    /// Συχνές λέξεις 1-3 γραμμάτων. Ο ορθογράφος των Windows δέχεται πάρα πολλούς
+    /// σύντομους συνδυασμούς γραμμάτων, οπότε σε αυτά τα μήκη αποφασίζει η λίστα.
     /// </summary>
     public static class CommonWords
     {
@@ -30,7 +30,7 @@ namespace GreeklishSwitch
             "μέσω άλλο άλλη άλλα μην τους στις στον στην σαν προς πριν όπως ούτε εάν ήτα αυτό " +
             "φως νερό γιος γιο παιδί γάλα οκ κος κα τότε τέσσερα οχτώ αχ ωχ ρε βρε άσε έλα πού";
 
-        // Longer words where the dictionary knows two accents but one is far more common.
+        // Μεγαλύτερες λέξεις όπου το λεξικό ξέρει δύο τόνους, αλλά ο ένας είναι πολύ συχνότερος.
         const string Preferred =
             "καλό καλός όπου αυτή ύστερα πάρα γράφω γράφει γράφεις δουλειά παιδιά χρόνια βράδυ φίλε γυναίκα μάνα " +
             "μόνο μόνος δίπλα συνέχεια ευρώ προσφορά παραγγελία εκτός ανάμεσα μάτια αθήνα";
@@ -63,8 +63,8 @@ namespace GreeklishSwitch
         public static bool IsEnglish(string lower) { return english.Contains(lower); }
 
         /// <summary>
-        /// The Greek word for lower-case text: accented when only one form exists,
-        /// as typed when several do, null when the word is not in the list.
+        /// Η ελληνική λέξη για κείμενο με πεζά: με τόνο όταν υπάρχει μόνο μία μορφή,
+        /// όπως γράφτηκε όταν υπάρχουν πολλές, null όταν η λέξη δεν είναι στη λίστα.
         /// </summary>
         public static string FindGreek(string lower)
         {

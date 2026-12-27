@@ -17,10 +17,10 @@ namespace GreeklishSwitch
             Console.WriteLine("FAIL " + name + "\n   expected: " + expected + "\n   actual:   " + actual);
         }
 
-        /// <summary>Types US-layout keys in a given layout; returns what ends up on screen.</summary>
+        /// <summary>Πληκτρολογεί με πλήκτρα διάταξης ΗΠΑ σε μια διάταξη και επιστρέφει τι βγαίνει στην οθόνη.</summary>
         static string Type(string keys, Lang lang, bool uncertain, params string[] rules)
         {
-            // rules: typed text, result, typed text, result...
+            // κανόνες: κείμενο, αποτέλεσμα, κείμενο, αποτέλεσμα...
             var own = new WordRules(lang);
             for (int i = 0; i < rules.Length; i += 2) Check("rule " + rules[i], null, own.Add(rules[i], rules[i + 1]));
             var d = new Decider(dict, (k, l) => l == own.From ? own.Find(k) : null);
@@ -46,7 +46,7 @@ namespace GreeklishSwitch
         }
 
         static void En(string keys, string expected) { Check("[EN] " + keys, expected, Type(keys, Lang.En, false)); }
-        /// <summary>Every word on its own, as the first one typed in the wrong layout.</summary>
+        /// <summary>Κάθε λέξη μόνη της, ως η πρώτη που γράφτηκε με λάθος διάταξη.</summary>
         static void Each(string keys, string expected)
         {
             var words = new List<string>();
@@ -55,7 +55,7 @@ namespace GreeklishSwitch
         }
         static void El(string keys, string expected) { Check("[EL] " + keys, expected, Type(keys, Lang.El, false)); }
 
-        /// <summary>Text typed in the right layout must never change.</summary>
+        /// <summary>Κείμενο γραμμένο με τη σωστή διάταξη δεν πρέπει να αλλάζει ποτέ.</summary>
         static void Same(string keys, Lang lang)
         {
             var plain = new StringBuilder();
@@ -73,7 +73,7 @@ namespace GreeklishSwitch
         static extern int ToUnicodeEx(uint vk, uint scan, byte[] state, StringBuilder buf, int size, uint flags, IntPtr hkl);
         [DllImport("user32.dll")] static extern uint MapVirtualKeyEx(uint code, uint type, IntPtr hkl);
 
-        /// <summary>Compares our table with the Greek layout installed in Windows.</summary>
+        /// <summary>Συγκρίνει τον πίνακά μας με την ελληνική διάταξη που είναι εγκατεστημένη στα Windows.</summary>
         static void LayoutMatchesWindows()
         {
             IntPtr hkl = LoadKeyboardLayout("00000408", 0x80);
@@ -111,7 +111,7 @@ namespace GreeklishSwitch
             dict = new SpellChecker();
             LayoutMatchesWindows();
 
-            // English layout, Greek intended
+            // Αγγλική διάταξη, ενώ εννοούσε ελληνικά
             En("kalhmera", "καλημέρα");
             En("Kalhmera", "Καλημέρα");
             En("kalhm;era", "καλημέρα");
@@ -137,7 +137,7 @@ namespace GreeklishSwitch
             Each("h Auhna kai h Ellada", "η Αθήνα kai η Ελλάδα");
             En("to Pavlo", "to Pavlo");
 
-            // Greek layout, English intended
+            // Ελληνική διάταξη, ενώ εννοούσε αγγλικά
             El("hello", "hello");
             El("Hello", "Hello");
             El("world", "world");
@@ -153,12 +153,12 @@ namespace GreeklishSwitch
             El("question", "question");
             El("hello, world!", "hello, world!");
 
-            // A Greek word before an English one, once Greek is established
+            // Μια ελληνική λέξη πριν από αγγλική, αφού έχουν επιβεβαιωθεί τα ελληνικά
             El("grafv me password", "γραφω με password");
-            // Then back again
+            // Και ξανά πίσω
             El("password kalhmera", "password καλημέρα");
 
-            // Correct text is left alone
+            // Το σωστό κείμενο δεν αλλάζει
             Same("gmail github", Lang.En);
             Same("https://www.example.com/kalhmera user@example.com C:\\spiti\\thn kalhmera2 my_spiti", Lang.En);
             Same("NATO KAI USB iPhone", Lang.En);
@@ -173,14 +173,14 @@ namespace GreeklishSwitch
             Same("S;hmera p;hgame sth u;alassa me toyw f;iloyw maw kai f;agame c;aria. Hta v;raia!", Lang.El);
             Same("Ti k;aneiw; E;imai kal;a, ey;xarist;v. Esyq", Lang.El);
 
-            // Right after a click, a short piece may belong to an existing word
+            // Αμέσως μετά από κλικ, ένα μικρό κομμάτι μπορεί να ανήκει σε άλλη λέξη
             Check("uncertain short", "thn", Type("thn", Lang.En, true));
             Check("uncertain short, settled", "την καλημέρα", Type("thn kalhmera", Lang.En, true));
             Check("uncertain long", "καλημέρα", Type("kalhmera", Lang.En, true));
 
             Check("ignored", "kalhmera", Type("kalhmera", Lang.En, false, "kalhmera", ""));
 
-            // The user's own words
+            // Οι λέξεις του χρήστη
             Check("own accent", "πότε θα", Type("pote ua", Lang.En, false, "pote", "πότε"));
             Check("own, question mark", "πότε;", Type("poteq", Lang.En, false, "pote", "πότε"));
             Check("own, punctuation", "(Πότε),", Type("(Pote),", Lang.En, false, "pote", "πότε"));
@@ -194,7 +194,7 @@ namespace GreeklishSwitch
             Check("own, only one direction", "kai", Type("kai", Lang.En, false, "xyz", "ξυζ"));
             Check("ignored Greek", "ηελλο", Type("hello", Lang.El, false, "ηελλο", ""));
 
-            // What the window refuses
+            // Τι δεν δέχεται το παράθυρο
             var bad = new WordRules(Lang.En);
             Check("refuse empty", "True", (bad.Add("", "και") != null).ToString());
             Check("refuse two words", "True", (bad.Add("kai na", "και να") != null).ToString());
@@ -203,11 +203,11 @@ namespace GreeklishSwitch
             Check("accept", null, bad.Add("kai", "και"));
             Check("refuse duplicate", "True", (bad.Add("KAI", "κι") != null).ToString());
 
-            // Text to keys and back
+            // Από κείμενο σε πλήκτρα και πίσω
             foreach (string w in new[] { "καλημέρα", "ηελλο", "προϊόν", "ςηατ", "όλος;", "δον'τ" })
                 Check("keys " + w, w, LayoutMap.Show(LayoutMap.KeysFor(w, Lang.El), Lang.El));
 
-            // Manual conversion
+            // Χειροκίνητη μετατροπή
             var d = new Decider(dict, (k, l) => null);
             var kai = new Token { Lang = Lang.En };
             foreach (char c in "kai") kai.Keys.Add(new Key(c, false));

@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 namespace GreeklishSwitch
 {
-    /// <summary>Window where the user adds, changes and removes their own words, one tab per direction.</summary>
+    /// <summary>Παράθυρο όπου ο χρήστης προσθέτει, αλλάζει και αφαιρεί τις λέξεις του, με μία καρτέλα ανά κατεύθυνση.</summary>
     class WordsForm : Form
     {
         const string Unchanged = "(δεν αλλάζει)";
@@ -56,7 +56,7 @@ namespace GreeklishSwitch
             bottom.Controls.Add(right);
             bottom.Controls.Add(left);
 
-            Controls.Add(tabs);     // docked last, so it takes the space that is left
+            Controls.Add(tabs);     // τοποθετείται τελευταίο, ώστε να πάρει τον χώρο που απομένει
             Controls.Add(help);
             Controls.Add(bottom);
             dirty = false;
@@ -85,7 +85,7 @@ namespace GreeklishSwitch
             opened[from] = settings.Rules(from);
             foreach (var p in opened[from].All) grid.Rows.Add(p.Key, p.Value);
 
-            // Before the first key, which already belongs to the new text.
+            // Πριν από το πρώτο πλήκτρο, που ανήκει ήδη στο νέο κείμενο.
             Action<int> use = column => UseKeyboard(column == 0 ? from : LayoutMap.Other(from));
             grid.CellEnter += (s, e) => { if (grid.ContainsFocus) use(e.ColumnIndex); };
             grid.Enter += (s, e) => use(grid.CurrentCell == null ? 0 : grid.CurrentCell.ColumnIndex);
@@ -101,19 +101,19 @@ namespace GreeklishSwitch
 
         static string Value(DataGridView grid, int row, int column) { return ((grid[column, row].Value as string) ?? "").Trim(); }
 
-        /// <summary>Each column gets its own keyboard language, so the user need not switch.</summary>
+        /// <summary>Κάθε στήλη έχει τη δική της γλώσσα πληκτρολογίου, ώστε να μην την αλλάζει ο χρήστης.</summary>
         static void UseKeyboard(Lang lang)
         {
             foreach (InputLanguage l in InputLanguage.InstalledInputLanguages)
                 if (l.Culture.TwoLetterISOLanguageName == (lang == Lang.El ? "el" : "en")) { InputLanguage.CurrentInputLanguage = l; return; }
         }
 
-        /// <summary>When one side of a new pair is typed, fills in what the same keys give in the other layout.</summary>
+        /// <summary>Όταν γράφεται η μία πλευρά ενός νέου ζευγαριού, συμπληρώνει τι δίνουν τα ίδια πλήκτρα στην άλλη διάταξη.</summary>
         void Complete(DataGridView grid, Lang from, int row, int column)
         {
             if (filling) return;
             string text = Value(grid, row, column);
-            // Clearing the right side on purpose must stay clear, so only never-filled cells are completed.
+            // Αν η δεξιά πλευρά αδειάσει επίτηδες, πρέπει να μείνει άδεια. Συμπληρώνονται μόνο κελιά που δεν γέμισαν ποτέ.
             if (text == "" || grid[1 - column, row].Value != null) return;
             Lang lang = column == 0 ? from : LayoutMap.Other(from);
             string keys = LayoutMap.KeysFor(text.ToLowerInvariant(), lang);
@@ -157,7 +157,7 @@ namespace GreeklishSwitch
             grid.Focus();
         }
 
-        /// <summary>Checks both tabs and stores them; shows the first mistake and returns false if there is one.</summary>
+        /// <summary>Ελέγχει και τις δύο καρτέλες και τις αποθηκεύει. Αν υπάρχει λάθος, δείχνει το πρώτο και επιστρέφει false.</summary>
         public bool Save()
         {
             var made = new Dictionary<Lang, WordRules>();
@@ -176,7 +176,7 @@ namespace GreeklishSwitch
                     Complain(error);
                     return false;
                 }
-                // Words undone while this window was open are kept.
+                // Διατηρούνται οι λέξεις που αναιρέθηκαν όσο ήταν ανοιχτό αυτό το παράθυρο.
                 foreach (var p in settings.Rules(from).All)
                     if (opened[from].Find(LayoutMap.KeysFor(p.Key, from)) == null) rules.Add(p.Key, p.Value);
                 made[from] = rules;
