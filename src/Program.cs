@@ -6,7 +6,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("GreeklishSwitch")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.2.1.0")]
 
 namespace GreeklishSwitch
 {
@@ -19,6 +19,7 @@ namespace GreeklishSwitch
 #endif
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
+        static readonly string Version = Assembly.GetExecutingAssembly().GetName().Version.ToString(3);
         static readonly Settings settings = new Settings();
         static KeyboardHook hook;
         static NotifyIcon tray;
@@ -36,6 +37,7 @@ namespace GreeklishSwitch
             {
                 if (!first) { MessageBox.Show("Η εφαρμογή τρέχει ήδη. Δες το εικονίδιο δίπλα στο ρολόι.", Title); return; }
                 Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);   // the sharp text of current Windows apps
                 string error = settings.Load();
                 hook = new KeyboardHook(settings);
                 CreateTray();
@@ -81,6 +83,8 @@ namespace GreeklishSwitch
             startItem = new ToolStripMenuItem("Εκκίνηση με τα Windows", null, (s, e) => ToggleStartup());
 
             var menu = new ContextMenuStrip();
+            menu.Items.Add(new ToolStripLabel(Title + " " + Version) { ForeColor = SystemColors.GrayText });
+            menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(pauseItem);
             menu.Items.Add(appItem);
             menu.Items.Add(new ToolStripSeparator());
@@ -99,7 +103,7 @@ namespace GreeklishSwitch
                 startItem.Checked = StartsWithWindows();
             };
 
-            tray = new NotifyIcon { Icon = active, Text = Title, ContextMenuStrip = menu, Visible = true };
+            tray = new NotifyIcon { Icon = active, Text = Title + " " + Version, ContextMenuStrip = menu, Visible = true };
             tray.DoubleClick += (s, e) => TogglePause();
         }
 
@@ -114,7 +118,7 @@ namespace GreeklishSwitch
         {
             hook.Paused = !hook.Paused;
             tray.Icon = hook.Paused ? paused : active;
-            tray.Text = Title + (hook.Paused ? " (σε παύση)" : "");
+            tray.Text = Title + " " + Version + (hook.Paused ? " (σε παύση)" : "");
         }
 
         static void Report(string error) { if (error != null) ShowSettingsError(error); }
