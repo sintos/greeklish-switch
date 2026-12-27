@@ -68,7 +68,7 @@ static class TypingTest
         });
         Thread.Sleep(150);
         Keys(keys);
-        Thread.Sleep(300);
+        Thread.Sleep(900);
         string text = Ui(() => target.Text.Replace("\r\n", "|"));
         string now = Ui(() => InputLanguage.CurrentInputLanguage.Culture.Name);
         bool ok = text == expected && now == endLang;

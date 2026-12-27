@@ -17,7 +17,7 @@ namespace GreeklishSwitch
             public int Delete;
             public string Text;
             public ushort ThenPress;        // 0 for none
-            public bool Suggests, ReleaseModifiers;
+            public bool Suggests, Slow, ReleaseModifiers;
             public Lang To;
             public IntPtr Focus;
             public uint Thread;
@@ -31,18 +31,23 @@ namespace GreeklishSwitch
         const uint EXTENDED = 1, KEYUP = 2, UNICODE = 4;
         const ushort VK_BACK = 0x08, VK_SPACE = 0x20;
         const char Filler = '¤';   // rare enough that no suggestion continues with it
-        const int GapMs = 5, SettleMs = 30, SwitchTimeoutMs = 300;
+        const int GapMs = 8, ReplayGapMs = 5, SettleMs = 30, SwitchTimeoutMs = 300;
+        // The Windows 11 Notepad needs this much, above all after a language change.
+        const int SlowGapMs = 30, SlowReplayGapMs = 25, SlowSwitchMs = 120;
 
         readonly object gate = new object();
         readonly Queue<Native.INPUT> held = new Queue<Native.INPUT>();
         readonly AutoResetEvent wake = new AutoResetEvent(false), replayed = new AutoResetEvent(false);
         Fix next;
-        bool busy;
+        Action before;
+        bool busy, slow;   // slow: for the app of the latest correction
 
         public Corrector()
         {
             new Thread(Loop) { IsBackground = true, Name = "Corrector", Priority = ThreadPriority.AboveNormal }.Start();
         }
+
+        public bool Busy { get { lock (gate) return busy; } }
 
         /// <summary>Called from the hook; returns at once.</summary>
         public void Start(Fix fix)
@@ -67,6 +72,25 @@ namespace GreeklishSwitch
             }
         }
 
+        /// <summary>
+        /// Called from the hook: keeps this key, and all that follow, until the wait is over;
+        /// then the hook gets them again.
+        /// </summary>
+        public void Postpone(ushort vk, Action wait)
+        {
+            lock (gate)
+            {
+                var i = new Native.INPUT { type = 1 };
+                i.ki.vk = vk;
+                i.ki.scan = (ushort)Native.MapVirtualKey(vk, 0);
+                i.ki.extra = ReplayMagic;
+                held.Enqueue(i);
+                before = wait;
+                busy = true;
+            }
+            wake.Set();
+        }
+
         /// <summary>Called from the hook when it has finished with a replayed key.</summary>
         public void ReplayHandled() { replayed.Set(); }
 
@@ -85,6 +109,10 @@ namespace GreeklishSwitch
         {
             while (true)
             {
+                Action wait;
+                lock (gate) { wait = before; before = null; }
+                if (wait != null) wait();
+
                 Fix fix;
                 var key = new Native.INPUT();
                 lock (gate)
@@ -102,11 +130,13 @@ namespace GreeklishSwitch
                 replayed.Reset();
                 Send(key);
                 replayed.WaitOne(200);
+                if ((key.ki.flags & KEYUP) == 0) Thread.Sleep(slow ? SlowReplayGapMs : ReplayGapMs);
             }
         }
 
-        static void Apply(Fix f)
+        void Apply(Fix f)
         {
+            slow = f.Slow;
             IntPtr window = Native.GetForegroundWindow();
             if (f.ReleaseModifiers)
                 // Alt goes first, while Ctrl is still held, so that no menu opens.
@@ -123,6 +153,11 @@ namespace GreeklishSwitch
             for (int i = 0; i < delete; i++)
                 if (!Press(Vk(VK_BACK, false), Vk(VK_BACK, true), window)) return;
             Settle(f.Focus);
+            // Before the text: Word marks each word with the language of the keyboard at that moment,
+            // and its spell checker would use the wrong dictionary.
+            SwitchLanguage(f.Focus, f.Thread, f.To);
+            if (slow) Thread.Sleep(SlowSwitchMs);
+            Settle(f.Focus);
             foreach (char c in f.Text)
                 if (!Press(Char(c, false), Char(c, true), window)) return;
             if (f.Suggests && f.ThenPress != 0 && f.ThenPress != VK_SPACE)
@@ -132,7 +167,7 @@ namespace GreeklishSwitch
                 if (!Press(Vk(VK_BACK, false), Vk(VK_BACK, true), window)) return;
             }
             if (f.ThenPress != 0 && !Press(Vk(f.ThenPress, false), Vk(f.ThenPress, true), window)) return;
-            SwitchLanguage(f.Focus, f.Thread, f.To);
+            SwitchLanguage(f.Focus, f.Thread, f.To);   // in case the app went back by itself
         }
 
         /// <summary>
@@ -154,11 +189,11 @@ namespace GreeklishSwitch
         }
 
         /// <summary>Stops the correction if the user moved to another window.</summary>
-        static bool Press(Native.INPUT down, Native.INPUT up, IntPtr window)
+        bool Press(Native.INPUT down, Native.INPUT up, IntPtr window)
         {
             if (Native.GetForegroundWindow() != window) return false;
             Send(down, up);
-            Thread.Sleep(GapMs);
+            Thread.Sleep(slow ? SlowGapMs : GapMs);
             return true;
         }
 
@@ -196,9 +231,10 @@ namespace GreeklishSwitch
         /// <summary>Asks the window to change language and waits until it does.</summary>
         static void SwitchLanguage(IntPtr hwnd, uint thread, Lang to)
         {
+            Lang l;
+            if (TryGetLang(Native.GetKeyboardLayout(thread), out l) && l == to) return;
             var list = new IntPtr[32];
             int n = Native.GetKeyboardLayoutList(list.Length, list);
-            Lang l;
             for (int i = 0; i < n; i++)
             {
                 if (!TryGetLang(list[i], out l) || l != to) continue;

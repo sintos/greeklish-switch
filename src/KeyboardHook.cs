@@ -16,10 +16,10 @@ namespace GreeklishSwitch
         class Undo { public string Original, Replacement, Word; public Lang Back; public ushort Separator; public bool FromRule; }
 
 #if TESTBUILD
-        const int RenewMs = 500;     // stays in front of a real copy, which then sees no keys at all
+        const int RenewMs = 100, QuietMs = 100, CheckMs = 20;     // stays in front of a real copy, which then sees no keys at all
         static IntPtr Pass(int code, IntPtr w, IntPtr l) { return IntPtr.Zero; }
 #else
-        const int RenewMs = 60000;
+        const int RenewMs = 60000, QuietMs = 1000, CheckMs = 1000;
         static IntPtr Pass(int code, IntPtr w, IntPtr l) { return Native.CallNextHookEx(IntPtr.Zero, code, w, l); }
 #endif
         const int VK_BACK = 0x08, VK_TAB = 0x09, VK_RETURN = 0x0D, VK_CAPITAL = 0x14, VK_SPACE = 0x20;
@@ -43,6 +43,7 @@ namespace GreeklishSwitch
         Token last;            // the previous word, if exactly one space followed it
         Undo undo;
         bool caps, resetDecider;
+        int lastKeyTime, renewTime;
         IntPtr focus;
         uint focusThread;
         readonly uint ownProcess = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
@@ -113,19 +114,27 @@ namespace GreeklishSwitch
             caps = (Native.GetKeyState(VK_CAPITAL) & 1) != 0;
             Install();
             // Windows silently drops a hook that was ever too slow, so it is renewed regularly.
-            var timer = new System.Windows.Forms.Timer { Interval = RenewMs };
-            timer.Tick += (s, e) => Install();
+            // Only between words: a key pressed at the moment of the change could slip past.
+            var timer = new System.Windows.Forms.Timer { Interval = CheckMs };
+            timer.Tick += (s, e) =>
+            {
+                int now = Environment.TickCount;
+                if (now - renewTime >= RenewMs && now - lastKeyTime >= QuietMs && !corrector.Busy) Install();
+            };
             timer.Start();
             Application.Run();
         }
 
         void Install()
         {
-            if (keyHook != IntPtr.Zero) Native.UnhookWindowsHookEx(keyHook);
-            if (mouseHook != IntPtr.Zero) Native.UnhookWindowsHookEx(mouseHook);
+            renewTime = Environment.TickCount;
+            // The new hook goes in before the old one is removed, so that no key slips past.
+            IntPtr oldKeys = keyHook, oldMouse = mouseHook;
             IntPtr module = Native.GetModuleHandle(null);
             keyHook = Native.SetWindowsHookEx(Native.WH_KEYBOARD_LL, keyProc, module, 0);
             mouseHook = Native.SetWindowsHookEx(Native.WH_MOUSE_LL, mouseProc, module, 0);
+            if (oldKeys != IntPtr.Zero) Native.UnhookWindowsHookEx(oldKeys);
+            if (oldMouse != IntPtr.Zero) Native.UnhookWindowsHookEx(oldMouse);
             if (keyHook == IntPtr.Zero && Failed != null) Failed("Τα Windows δεν επέτρεψαν την παρακολούθηση του πληκτρολογίου.");
         }
 
@@ -140,13 +149,14 @@ namespace GreeklishSwitch
         {
             if (code >= 0)
             {
+                lastKeyTime = Environment.TickCount;
                 bool down = (int)w == Native.WM_KEYDOWN || (int)w == Native.WM_SYSKEYDOWN;
                 var k = (Native.KBDLLHOOKSTRUCT)Marshal.PtrToStructure(l, typeof(Native.KBDLLHOOKSTRUCT));
                 if (k.extra != Corrector.Magic)
                 {
                     bool replay = k.extra == Corrector.ReplayMagic, swallow = false;
                     if (!replay && corrector.Hold(k, !down)) return new IntPtr(1);
-                    try { swallow = down && OnKeyDown((int)k.vkCode); }
+                    try { swallow = down && OnKeyDown((int)k.vkCode, replay); }
                     catch (Exception) { Forget(); }
                     if (replay) corrector.ReplayHandled();
                     if (swallow) return new IntPtr(1);
@@ -165,7 +175,7 @@ namespace GreeklishSwitch
         }
 
         /// <summary>Returns true to hold the key back.</summary>
-        bool OnKeyDown(int vk)
+        bool OnKeyDown(int vk, bool replay)
         {
             if (vk == VK_CAPITAL) { caps = !caps; return false; }
             if (vk == 0x10 || vk == 0x11 || vk == 0x12 || (vk >= 0xA0 && vk <= 0xA5)) return false;   // Shift, Ctrl, Alt
@@ -198,7 +208,7 @@ namespace GreeklishSwitch
 
             if (vk == VK_BACK) return Backspace();
             undo = null;
-            if (vk == VK_SPACE || vk == VK_RETURN || vk == VK_TAB) return EndWord(vk);
+            if (vk == VK_SPACE || vk == VK_RETURN || vk == VK_TAB) return EndWord(vk, replay);
 
             Key key;
             if (!TryGetKey(vk, out key)) { Forget(); return false; }
@@ -247,7 +257,7 @@ namespace GreeklishSwitch
             corrector.Start(new Corrector.Fix
             {
                 Delete = delete, Text = text, ThenPress = thenPress, To = to, Focus = focus, Thread = focusThread,
-                Suggests = Suggesting.Contains(app), ReleaseModifiers = releaseModifiers
+                Slow = app == "notepad", Suggests = Suggesting.Contains(app), ReleaseModifiers = releaseModifiers
             });
         }
 
@@ -277,14 +287,20 @@ namespace GreeklishSwitch
             return false;
         }
 
-        bool EndWord(int vk)
+        bool EndWord(int vk, bool replay)
         {
+            // Is this a password field? If Windows has not answered yet, the key waits, not the hook.
+            if (!replay && token.Keys.Count > 0 && !token.Poisoned && !guard.WaitForAnswer(20))
+            {
+                corrector.Postpone((ushort)vk, () => guard.WaitForAnswer(1000));
+                return true;
+            }
             Token t = token;
             token = new Token();
             bool space = vk == VK_SPACE;
             last = null;
 
-            if (t.Poisoned || t.Keys.Count == 0 || !guard.IsSafe()) { resetDecider = true; return false; }
+            if (t.Poisoned || t.Keys.Count == 0 || !guard.IsSafe) { resetDecider = true; return false; }
 
             if (t.Shown != null)   // converted by hand: the user has decided
             {
@@ -313,7 +329,7 @@ namespace GreeklishSwitch
             undo = null;
             bool typing = token.Keys.Count > 0;
             Token t = typing ? token : last;
-            if (t == null || t.Poisoned || !guard.IsSafe()) return true;
+            if (t == null || t.Poisoned || !guard.IsSafe) return true;
             Correction c = Ask(d => d.Force(t));
             if (c == null) return true;
 

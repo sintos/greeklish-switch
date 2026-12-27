@@ -19,6 +19,7 @@ namespace GreeklishSwitch
             var t = new Thread(Loop) { IsBackground = true, Name = "FocusGuard" };
             t.SetApartmentState(ApartmentState.MTA);
             t.Start();
+            Request();   // the very first query is slow, so it is made before the user types
         }
 
         /// <summary>Call at the first key of each word.</summary>
@@ -28,20 +29,19 @@ namespace GreeklishSwitch
             wake.Set();
         }
 
-        /// <summary>
-        /// Waits briefly for the answer: the first query in a new browser window can take over 100 ms.
-        /// No answer counts as unsafe.
-        /// </summary>
-        public bool IsSafe()
+        /// <summary>Waits for the answer about the current word; false if none came in time.</summary>
+        public bool WaitForAnswer(int ms)
         {
-            for (int waited = 0; Volatile.Read(ref answered) != Volatile.Read(ref requested); waited += 10)
+            for (int waited = 0; Volatile.Read(ref answered) != Volatile.Read(ref requested); waited += 5)
             {
-                if (waited >= 120) return false;
-                Thread.Sleep(10);
+                if (waited >= ms) return false;
+                Thread.Sleep(5);
             }
-            return !password;
+            return true;
         }
 
+        /// <summary>No answer counts as unsafe.</summary>
+        public bool IsSafe { get { return WaitForAnswer(0) && !password; } }
         void Loop()
         {
             while (true)
