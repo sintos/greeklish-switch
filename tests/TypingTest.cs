@@ -34,7 +34,7 @@ static class TypingTest
         foreach (int m in mods) Send(m, true);
         Thread.Sleep(delay);
     }
-    /// <summary>Οι χαρακτήρες είναι πλήκτρα διάταξης ΗΠΑ. '\b' Backspace, '\n' Enter, '\t' Tab, '^' Ctrl+Alt+Space, '#' Ctrl+Shift+K.</summary>
+    /// <summary>Οι χαρακτήρες είναι πλήκτρα διάταξης ΗΠΑ. '\b' Backspace, '\n' Enter, '\t' Tab, '^' Ctrl+Alt+Space, '#' Ctrl+Shift+K, '%' Ctrl+Alt+T.</summary>
     static void Keys(string s)
     {
         foreach (char c in s)
@@ -43,6 +43,7 @@ static class TypingTest
             else if (c == '\n') Press(13);
             else if (c == '\t') Press(9);
             else if (c == '^') { Press(0x20, 0xA2, 0xA4); Thread.Sleep(150); }
+            else if (c == '%') { Press(0x54, 0xA2, 0xA4); Thread.Sleep(150); }
             else if (c == '#') { Press(0x4B, 0xA2, 0xA0); Thread.Sleep(150); }
             else { short v = VkKeyScanEx(c, us); if ((v & 0x100) != 0) Press(v & 0xFF, 0xA0); else Press(v & 0xFF); }
         }
@@ -109,6 +110,23 @@ static class TypingTest
                           + (same ? "" : "   FAIL the clipboard changed"));
     }
 
+    /// <summary>Η εστίαση περνά σε άλλο πεδίο στη μέση της λέξης: τα υπόλοιπα γράμματα δεν πρέπει να διορθωθούν μόνα τους.</summary>
+    static void Jump(string name, string first, string rest, string expected)
+    {
+        Case(name + ", before", "en-US", "kalhmera ", "καλημέρα ", "el-GR");
+        var second = Ui(() => { var t = new TextBox { Dock = DockStyle.Top }; form.Controls.Add(t); box.Text = ""; box.Focus(); InputLanguage.CurrentInputLanguage = InputLanguage.FromCulture(new System.Globalization.CultureInfo("en-US")); return t; });
+        Thread.Sleep(200);
+        Keys(first);
+        Ui(() => second.Focus());
+        Keys(rest);
+        Thread.Sleep(900);
+        string text = Ui(() => box.Text + "|" + second.Text);
+        bool ok = text == expected;
+        if (!ok) failed++;
+        Console.WriteLine((ok ? "ok    " : "FAIL  ") + name + ": \"" + text + "\"" + (ok ? "" : "   expected \"" + expected + "\""));
+        Ui(() => { form.Controls.Remove(second); return 0; });
+    }
+
     static string Clip() { return Ui(() => Clipboard.ContainsText() ? Clipboard.GetText() : Clipboard.ContainsImage() ? "image" : Clipboard.ContainsFileDropList() ? "files" : ""); }
 
     /// <summary>Με --options: το αντίγραφο που τρέχει πρέπει να έχει AddAccents και τη συντόμευση Ctrl+Shift+K.</summary>
@@ -119,7 +137,9 @@ static class TypingTest
         Case("accents", "el-GR", "eimai sto spiti ", "είμαι στο σπίτι ", "el-GR");
         Case("accents, enter", "el-GR", "Kalhmera\n", "Καλημέρα|", "el-GR");
         Case("accents, undo", "el-GR", "dromow \b", "δρομος ", "el-GR");
-        Case("accents, undone word is remembered", "el-GR", "dromow ", "δρομος ", "el-GR");
+        Case("accents, one undo is not kept", "el-GR", "dromow ", "δρόμος ", "el-GR");
+        Case("accents, second undo", "el-GR", "dromow \b", "δρομος ", "el-GR");
+        Case("accents, undone twice is remembered", "el-GR", "dromow ", "δρομος ", "el-GR");
         Case("accents, fast", "el-GR", "eimai sto grafeio kai perimenv ", "είμαι στο γραφείο και περιμένω ", "el-GR");
         Case("accents, wrong language", "en-US", "kalhmera spiti ", "καλημέρα σπίτι ", "el-GR");
         Case("own shortcut", "en-US", "kai #", "και ", "el-GR");
@@ -142,7 +162,17 @@ static class TypingTest
             Case("enter", "en-US", "kalhmera\n", "καλημέρα|", "el-GR");
             Case("punctuation", "en-US", "kalhmera, ", "καλημέρα, ", "el-GR");
             Case("undo", "en-US", "spiti \b", "spiti ", "en-US");
-            Case("undone word is remembered", "en-US", "spiti ", "spiti ", "en-US");
+            Case("one undo is not kept", "en-US", "spiti ", "σπίτι ", "el-GR");
+            Case("second undo", "en-US", "spiti \b", "spiti ", "en-US");
+            Case("undone twice is remembered", "en-US", "spiti ", "spiti ", "en-US");
+            Case("accent, first", "el-GR", "pote %", "πότε ", "el-GR");
+            Case("accent, second", "el-GR", "pote %%", "ποτέ ", "el-GR");
+            Case("accent, around", "el-GR", "pote %%%", "ποτε ", "el-GR");
+            Case("accent, no space yet", "el-GR", "pote% ", "πότε ", "el-GR");
+            Case("accent, word just corrected", "en-US", "kalhmera %", "καλημερα ", "el-GR");
+            Case("accent, goes on typing", "el-GR", "pote % ua ", "πότε  θα ", "el-GR");
+            Case("accent, nothing to change", "el-GR", "kai %", "και ", "el-GR");
+            Case("corrected word turned back", "en-US", "kalhmera ^", "kalhmera ", "en-US");
             Case("typo fixed with backspace", "en-US", "kalhmw\bera ", "καλημέρα ", "el-GR");
             Case("accent removed with backspace", "el-GR", "kal;a\ba ", "καλα ", "el-GR");
             Case("manual, after space", "en-US", "kai ^", "και ", "el-GR");
@@ -163,6 +193,7 @@ static class TypingTest
             Case("correct English", "en-US", "please send me the file ", "please send me the file ", "en-US");
             Case("correct Greek", "el-GR", "den j;erv ti na k;anv ", "δεν ξέρω τι να κάνω ", "el-GR");
             Case("password field", "en-US", "kalhmera ", "kalhmera ", "en-US", secret);
+            Jump("focus moves inside a word", "kalh", "mera grafeio ", "kalh|mera γραφείο ");
             delay = 4;
             Case("very fast typing", "en-US", "kalhmera se oloyw ti nea ", "καλημέρα σε ολους τι νεα ", "el-GR");
             Case("very fast typing 2", "el-GR", "hello world this is a test ", "hello world this is a test ", "en-US");

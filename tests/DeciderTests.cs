@@ -45,6 +45,24 @@ namespace GreeklishSwitch
             return screen.ToString().TrimEnd(' ');
         }
 
+        static string Shown(Correction c) { return c == null ? null : c.Replacement; }
+
+        /// <summary>Τι δείχνει η συντόμευση τόνου σε κάθε πάτημα.</summary>
+        static void Cycle(string word, string expected)
+        {
+            var d = new Decider(dict, (k, l) => null);
+            var t = new Token(LayoutMap.KeysOf(word, Lang.El)) { Lang = Lang.El };
+            var seen = new List<string>();
+            foreach (string x in (expected ?? "-").Split(' '))
+            {
+                Correction c = d.NextAccent(t);
+                if (c == null) { Check("cycle " + word, expected, null); return; }
+                Check("cycle " + word + ", original", t.Text, c.Original);
+                seen.Add(t.Shown = c.Replacement);
+            }
+            Check("cycle " + word, expected, string.Join(" ", seen));
+        }
+
         static void En(string keys, string expected) { Check("[EN] " + keys, expected, Type(keys, Lang.En, false)); }
         /// <summary>Κάθε λέξη μόνη της, ως η πρώτη που γράφτηκε με λάθος διάταξη.</summary>
         static void Each(string keys, string expected)
@@ -274,6 +292,40 @@ namespace GreeklishSwitch
             learner.Converted(back); learner.TakenBack(back);
             Check("learn, taken back", null, Show(learner.Converted(back)));
             Check("learn, then again", "meta>" + back.Replacement, Show(learner.Converted(back)));
+
+            // Αλλαγή τόνου με τη συντόμευση
+            Cycle("ποτε", "πότε ποτέ ποτε πότε");
+            Cycle("ποτέ,", "ποτε, πότε,");
+            Cycle("Αλλα", "Άλλα Αλλά Αλλα");
+            Cycle("πως", "πώς πως");
+            Cycle("ή", "η ή");
+            Cycle("σπίτι", "σπιτι σπίτι");
+            Cycle("ξζξζ", null);
+            Cycle("και", null);
+            Check("cycle, English word", null, Shown(d.NextAccent(TokenOf("hello", Lang.En))));
+
+            // Αναίρεση: η λέξη εξαιρείται στη δεύτερη φορά
+            Check("undo 1", "False", "" + learner.Undone("spiti", Lang.En));
+            Check("undo, other word", "False", "" + learner.Undone("dromos", Lang.En));
+            Check("undo 2", "True", "" + learner.Undone("Spiti", Lang.En));
+            Check("undo, starts again", "False", "" + learner.Undone("spiti", Lang.En));
+
+            // Εξαγωγή και εισαγωγή λέξεων
+            var outEl = new WordRules(Lang.El); var outEn = new WordRules(Lang.En);
+            outEl.Add("γιτηθβ", "GitHub"); outEn.Add("kai", "και"); outEn.Add("na", ""); outEn.Add("i\"m", "");
+            WordRules inEl, inEn; int skipped;
+            Check("import", null, WordFile.Read(WordFile.Write(outEl, outEn), out inEl, out inEn, out skipped));
+            Check("import, same words", WordFile.Write(outEl, outEn), WordFile.Write(inEl, inEn));
+            Check("import, none skipped", "0", "" + skipped);
+            Check("import, whole settings file", null, WordFile.Read("{\"AddAccents\":true,\"EnglishToGreek\":{\"kai\":\"και\",\"δεν\":\"x\",\"a b\":\"\"}}", out inEl, out inEn, out skipped));
+            Check("import, wrong words are skipped", "2", "" + skipped);
+            foreach (string broken in new[] { "", "text", "[1]", "{\"a\":1}", "{\"EnglishToGreek\":" })
+                Check("import refused " + broken, "True", "" + (WordFile.Read(broken, out inEl, out inEn, out skipped) != null));
+
+            // Χρώματα ένδειξης
+            Check("color", "#0A0B0C", IndicatorStyle.Hex(IndicatorStyle.Color("#0a0b0c", 1)));
+            foreach (string color in new[] { null, "", "red", "#12345", "#12345G", "#1234567" })
+                Check("color refused " + color, "7", "" + IndicatorStyle.Color(color, 7));
 
             // Συντομεύσεις
             foreach (string s in new[] { "Ctrl+Alt+Space", "Ctrl+Shift+K", "F9", "Pause", "Ctrl+Alt+Shift+F12", "Ctrl+Shift+1" })

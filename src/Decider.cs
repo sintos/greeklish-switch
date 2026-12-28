@@ -130,6 +130,34 @@ namespace GreeklishSwitch
         }
 
         /// <summary>
+        /// Η επόμενη μορφή μιας ελληνικής λέξης που τονίζεται με πολλούς τρόπους, με τελευταία την άτονη.
+        /// Επιστρέφει null όταν το λεξικό δεν ξέρει καμία τονισμένη μορφή.
+        /// </summary>
+        public Correction NextAccent(Token t)
+        {
+            string current = t.Text, core = Core(current);
+            if (core == null || t.Lang != Lang.El || core.Skip(1).Any(char.IsUpper)) return null;
+            string plain = LayoutMap.StripAccents(core);
+            var forms = new List<string>();
+            for (int i = 0; i < plain.Length; i++)
+            {
+                char accented = plain[i] == 'ϊ' ? 'ΐ' : plain[i] == 'ϋ' ? 'ΰ' : LayoutMap.Combine('΄', plain[i]);
+                if (accented == '\0') continue;
+                string form = plain.Substring(0, i) + accented + plain.Substring(i + 1), lower = form.ToLowerInvariant();
+                if (CommonWords.FindGreek(lower) != null || InDictionary(lower, Lang.El, core.Length >= 5 || char.IsUpper(core[0]))) forms.Add(form);
+            }
+            if (forms.Count == 0) return null;
+            forms.Add(plain);
+            string next = forms[(forms.IndexOf(core) + 1) % forms.Count];
+            int at = current.IndexOf(core, StringComparison.Ordinal);
+            return new Correction
+            {
+                Original = current, Replacement = current.Substring(0, at) + next + current.Substring(at + core.Length),
+                Word = core, From = Lang.El, To = Lang.El
+            };
+        }
+
+        /// <summary>
         /// Μετατρέπει επιλεγμένο κείμενο. Η λάθος γλώσσα είναι αυτή με τα περισσότερα γράμματα. Λέξεις που βγάζουν
         /// νόημα μόνο όπως είναι δεν αλλάζουν. Επιστρέφει null όταν δεν υπάρχει τίποτα να μετατραπεί.
         /// </summary>

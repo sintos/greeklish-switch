@@ -10,7 +10,8 @@ namespace GreeklishSwitch
     }
 
     /// <summary>
-    /// Μετρά ποιες λέξεις μετατρέπει ο χρήστης με το χέρι, ώστε να προταθούν για τις λέξεις του.
+    /// Μετρά ποιες λέξεις μετατρέπει ο χρήστης με το χέρι, ώστε να προταθούν για τις λέξεις του, και ποιες
+    /// διορθώσεις αναιρεί, ώστε να σταματήσουν.
     /// Οι μετρήσεις μένουν μόνο στη μνήμη.
     /// </summary>
     public class Learner
@@ -45,6 +46,18 @@ namespace GreeklishSwitch
             Suggestion s = From(c);
             int n;
             if (s != null && counts.TryGetValue(Id(s), out n) && n > 0) counts[Id(s)] = n - 1;
+        }
+
+        /// <summary>Ο χρήστης αναίρεσε τη διόρθωση αυτής της λέξης. True όταν το έκανε αρκετές φορές για να εξαιρεθεί.</summary>
+        public bool Undone(string word, Lang from)
+        {
+            string id = "undo " + from + " " + word.ToLowerInvariant();
+            int n;
+            counts.TryGetValue(id, out n);
+            counts[id] = ++n;
+            if (n < Needed) return false;
+            counts.Remove(id);
+            return true;
         }
     }
 }

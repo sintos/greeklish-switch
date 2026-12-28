@@ -13,6 +13,7 @@ namespace GreeklishSwitch
         readonly AutoResetEvent wake = new AutoResetEvent(false);
         int requested, answered;
         volatile bool password;
+        readonly object gate = new object();
 
         public FocusGuard()
         {
@@ -27,6 +28,19 @@ namespace GreeklishSwitch
         {
             Interlocked.Increment(ref requested);
             wake.Set();
+        }
+
+        /// <summary>
+        /// Ξέρουμε ήδη ότι είναι απλό κείμενο, οπότε δεν ρωτάμε. Το Excel κάποιες φορές αργεί πάνω από ένα
+        /// δευτερόλεπτο να απαντήσει σε κάθε ερώτηση, και οι λέξεις έμεναν αδιόρθωτες.
+        /// </summary>
+        public void SetPlainText()
+        {
+            lock (gate)
+            {
+                password = false;
+                Volatile.Write(ref answered, Interlocked.Increment(ref requested));
+            }
         }
 
         /// <summary>Περιμένει την απάντηση για την τρέχουσα λέξη. False αν δεν ήρθε εγκαίρως.</summary>
@@ -52,8 +66,12 @@ namespace GreeklishSwitch
                 // Εφαρμογές που δεν υποστηρίζουν καθόλου το ερώτημα αντιμετωπίζονται ως απλό κείμενο.
                 try { var e = AutomationElement.FocusedElement; result = e != null && e.Current.IsPassword; }
                 catch (Exception) { }
-                password = result;
-                Volatile.Write(ref answered, id);
+                lock (gate)
+                {
+                    if (id != Volatile.Read(ref requested)) continue;   // αφορά παλιότερη λέξη
+                    password = result;
+                    Volatile.Write(ref answered, id);
+                }
             }
         }
     }

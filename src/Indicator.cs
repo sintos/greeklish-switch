@@ -16,8 +16,6 @@ namespace GreeklishSwitch
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
-            BackColor = Color.FromArgb(0, 95, 184);
-            ForeColor = Color.White;
             Font = new Font("Segoe UI", 10, FontStyle.Bold);
             Opacity = 0.92;
             timer.Tick += (s, e) => { timer.Stop(); Hide(); };
@@ -35,12 +33,19 @@ namespace GreeklishSwitch
             }
         }
 
-        public void ShowLanguage(Lang lang, Rectangle caret) { ShowText(lang == Lang.El ? "ΕΛ" : "EN", 1800, caret); }
+        /// <summary>Απάντηση σε κάτι που ζήτησε ο χρήστης.</summary>
+        public void ShowNotice(string message, Rectangle caret) { Display(message, 2500, 10, 0x3C3C3C, caret); }
 
-        public void ShowAccent(Rectangle caret) { ShowText("ΤΟΝΟΣ", 1800, caret); }
-
-        public void ShowText(string message, int ms, Rectangle caret)
+        public void ShowText(string message, IndicatorStyle style, int color, Rectangle caret)
         {
+            Display(message, (int)(style.Seconds * 1000), style.Size == "Small" ? 8 : style.Size == "Large" ? 16 : 10, color, caret);
+        }
+
+        void Display(string message, int ms, int points, int color, Rectangle caret)
+        {
+            if ((int)Font.SizeInPoints != points) Font = new Font("Segoe UI", points, FontStyle.Bold);
+            BackColor = Color.FromArgb(255, Color.FromArgb(color));
+            ForeColor = IndicatorStyle.IsLight(color) ? Color.Black : Color.White;
             text = message;
             Size size = TextRenderer.MeasureText(text, Font);
             size.Width += 2 * Margins;
@@ -48,6 +53,9 @@ namespace GreeklishSwitch
             Bounds = new Rectangle(Place(size, caret), size);
             Invalidate();
             if (!Visible) Show();
+            // Μπροστά και από παράθυρα που μένουν πάντα μπροστά. Όχι με BringToFront(), που ενεργοποιεί το παράθυρο
+            // και διακόπτει για μια στιγμή την εφαρμογή όπου γράφει ο χρήστης.
+            Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x13);   // TOPMOST, χωρίς ενεργοποίηση
             timer.Stop();
             timer.Interval = ms;
             timer.Start();

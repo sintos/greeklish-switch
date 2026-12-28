@@ -6,7 +6,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("GreeklishSwitch")]
-[assembly: AssemblyVersion("1.3.2.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 
 namespace GreeklishSwitch
 {
@@ -14,8 +14,10 @@ namespace GreeklishSwitch
     {
 #if TESTBUILD
         const string Title = "GreeklishSwitchTest";   // επιτρέπει να δοκιμαστεί η εγκατάσταση δίπλα σε κανονικό αντίγραφο
+        const int SecondsPerMinute = 1;
 #else
         const string Title = "GreeklishSwitch";
+        const int SecondsPerMinute = 60;
 #endif
         const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
@@ -24,9 +26,12 @@ namespace GreeklishSwitch
         static KeyboardHook hook;
         static NotifyIcon tray;
         static Icon active, paused;
-        static WordsForm words;
-        static OptionsForm options;
+        static SettingsForm window;
+        static WelcomeForm welcome;
         static Indicator indicator;
+        static ContextMenuStrip menu;
+        static System.Windows.Forms.Timer resume;
+        static DateTime pauseEnds;   // ώρα UTC, MaxValue όταν η παύση δεν λήγει
         static ToolStripMenuItem pauseItem, appItem, startItem, learnItem;
         static Suggestion learned;
         static bool balloonLearns;
@@ -42,10 +47,18 @@ namespace GreeklishSwitch
             });
         }
 
+        static void Indicate(SynchronizationContext ui, string text, Func<IndicatorStyle, int> color)
+        {
+            Options o = settings.Options;
+            if (o.ShowIndicator) AtCaret(ui, caret => indicator.ShowText(text, o.Style, color(o.Style), caret));
+        }
+
+        static bool Is(string[] args, string option) { return args.Length == 1 && args[0] == option; }
+
         [STAThread]
         static void Main(string[] args)
         {
-            if (args.Length == 1 && args[0] == "--exit") { CloseRunningCopy(); return; }
+            if (Is(args, "--exit")) { CloseRunningCopy(); return; }
             bool first;
             using (new Mutex(true, Title + ".SingleInstance", out first))
             using (var exit = new EventWaitHandle(false, EventResetMode.AutoReset, Title + ".Exit"))
@@ -60,9 +73,14 @@ namespace GreeklishSwitch
                 IntPtr made = indicator.Handle;   // το παράθυρο δημιουργείται εδώ, στο thread του μενού
                 var ui = SynchronizationContext.Current;
                 hook.Failed += message => ui.Post(x => { balloonLearns = false; tray.ShowBalloonTip(5000, Title, message, ToolTipIcon.Warning); }, null);
-                hook.Notice += message => AtCaret(ui, caret => indicator.ShowText(message, 2500, caret));
-                hook.Switched += lang => { if (settings.ShowIndicator) AtCaret(ui, caret => indicator.ShowLanguage(lang, caret)); };
-                hook.Accented += () => { if (settings.ShowIndicator) AtCaret(ui, caret => indicator.ShowAccent(caret)); };
+                hook.Notice += message => AtCaret(ui, caret => indicator.ShowNotice(message, caret));
+                hook.Switched += lang => Indicate(ui, lang == Lang.El ? "ΕΛ" : "EN", style => lang == Lang.El ? style.Greek : style.English);
+                hook.Marked += mark =>
+                {
+                    // Η εξαίρεση ισχύει και για το μέλλον, οπότε φαίνεται ακόμη και με κλειστή την ένδειξη.
+                    if (mark == Mark.Excluded) AtCaret(ui, caret => indicator.ShowNotice("ΕΞΑΙΡΕΘΗΚΕ", caret));
+                    else Indicate(ui, "ΤΟΝΟΣ", style => style.Accent);
+                };
                 hook.Learned += s => ui.Post(x => Offer(s), null);
                 try { hook.Start(); }
                 catch (Exception e)
@@ -73,8 +91,14 @@ namespace GreeklishSwitch
                 }
                 ThreadPool.RegisterWaitForSingleObject(exit, (s, timedOut) => ui.Post(x => Application.Exit(), null), null, -1, true);
                 if (error != null) ShowSettingsError(error);
-                if (args.Length == 1 && args[0] == "--words") ShowWords();
-                if (args.Length == 1 && args[0] == "--options") ShowOptions();
+                if (settings.FirstRun || Is(args, "--welcome")) ShowWelcome();
+                if (Is(args, "--options")) ShowSettings(SettingsForm.GeneralTab);
+                if (Is(args, "--words")) ShowSettings(SettingsForm.WordsTab);
+#if TESTBUILD
+                if (Is(args, "--apps")) ShowSettings(SettingsForm.AppsTab);
+                if (Is(args, "--pause")) PauseFor(15);
+                if (Is(args, "--menu")) menu.Show(300, 200);
+#endif
                 Application.Run();
                 tray.Visible = false;
             }
@@ -106,15 +130,27 @@ namespace GreeklishSwitch
 
             learnItem = new ToolStripMenuItem("", null, (s, e) => Learn()) { Available = false };
 
-            var menu = new ContextMenuStrip();
+            var pauseFor = new ToolStripMenuItem("Παύση για");
+            foreach (int m in new[] { 15, 30, 60 })
+            {
+                int minutes = m;
+                pauseFor.DropDownItems.Add(m == 60 ? "1 ώρα" : m + " λεπτά", null, (s, e) => PauseFor(minutes));
+            }
+            resume = new System.Windows.Forms.Timer { Interval = 1000 };
+            resume.Tick += (s, e) => { if (DateTime.UtcNow >= pauseEnds) SetPause(false, DateTime.MaxValue); };
+
+            menu = new ContextMenuStrip();
             menu.Items.Add(new ToolStripLabel(Title + " " + Version) { ForeColor = SystemColors.GrayText });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(learnItem);
             menu.Items.Add(pauseItem);
+            menu.Items.Add(pauseFor);
             menu.Items.Add(appItem);
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Οι λέξεις μου…", null, (s, e) => ShowWords());
-            menu.Items.Add("Ρυθμίσεις…", null, (s, e) => ShowOptions());
+            var open = new ToolStripMenuItem("Ρυθμίσεις και λέξεις…", null, (s, e) => ShowSettings(SettingsForm.GeneralTab));
+            open.Font = new Font(open.Font, FontStyle.Bold);   // ό,τι κάνει και το διπλό κλικ
+            menu.Items.Add(open);
+            menu.Items.Add("Πώς δουλεύει…", null, (s, e) => ShowWelcome());
             menu.Items.Add(startItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Έξοδος", null, (s, e) => Application.Exit());
@@ -122,30 +158,31 @@ namespace GreeklishSwitch
             {
                 string app = hook.LastApp;
                 pauseItem.Checked = hook.Paused;
+                pauseItem.Text = "Παύση" + Until();
                 appItem.Tag = app;
                 appItem.Enabled = app != "";
                 appItem.Text = app == "" ? "Εξαίρεση εφαρμογής" : "Εξαίρεση εφαρμογής: " + app;
                 appItem.Checked = settings.IsExcluded(app);
                 startItem.Checked = StartsWithWindows();
+                Theme.Menu(menu);
             };
 
             tray = new NotifyIcon { Icon = active, Text = Title + " " + Version, ContextMenuStrip = menu, Visible = true };
             tray.BalloonTipClicked += (s, e) => { if (balloonLearns) Learn(); };
-            tray.DoubleClick += (s, e) => TogglePause();
+            tray.DoubleClick += (s, e) => ShowSettings(SettingsForm.GeneralTab);
         }
 
-        static void ShowWords()
+        static void ShowSettings(int tab)
         {
-            if (words == null || words.IsDisposed) { words = new WordsForm(settings); words.Show(); }
-            if (words.WindowState == FormWindowState.Minimized) words.WindowState = FormWindowState.Normal;
-            words.Activate();
+            if (window == null || window.IsDisposed) { window = new SettingsForm(settings, indicator); window.Open(tab); window.Show(); }
+            if (window.WindowState == FormWindowState.Minimized) window.WindowState = FormWindowState.Normal;
+            window.Activate();
         }
 
-        static void ShowOptions()
+        static void ShowWelcome()
         {
-            if (options == null || options.IsDisposed) { options = new OptionsForm(settings); options.Show(); }
-            if (options.WindowState == FormWindowState.Minimized) options.WindowState = FormWindowState.Normal;
-            options.Activate();
+            if (welcome == null || welcome.IsDisposed) { welcome = new WelcomeForm(settings, () => ShowSettings(SettingsForm.GeneralTab)); welcome.Show(); }
+            welcome.Activate();
         }
 
         /// <summary>Προτείνει να μπει η λέξη στις λέξεις του χρήστη. Η πρόταση μένει και στο μενού.</summary>
@@ -166,12 +203,21 @@ namespace GreeklishSwitch
             learnItem.Available = false;
         }
 
-        static void TogglePause()
+        static void TogglePause() { SetPause(!hook.Paused, DateTime.MaxValue); }
+
+        static void PauseFor(int minutes) { SetPause(true, DateTime.UtcNow.AddSeconds(minutes * SecondsPerMinute)); }
+
+        static void SetPause(bool on, DateTime ends)
         {
-            hook.Paused = !hook.Paused;
-            tray.Icon = hook.Paused ? paused : active;
-            tray.Text = Title + " " + Version + (hook.Paused ? " (σε παύση)" : "");
+            hook.Paused = on;
+            pauseEnds = ends;
+            resume.Enabled = on && ends != DateTime.MaxValue;
+            tray.Icon = on ? paused : active;
+            tray.Text = Title + " " + Version + (on ? " (σε παύση" + Until() + ")" : "");
         }
+
+        /// <summary>Μέχρι ποια ώρα κρατά η παύση, ή κενό όταν δεν λήγει μόνη της.</summary>
+        static string Until() { return resume.Enabled ? " έως " + pauseEnds.ToLocalTime().ToString("HH:mm") : ""; }
 
         static void Report(string error) { if (error != null) ShowSettingsError(error); }
 
@@ -183,13 +229,13 @@ namespace GreeklishSwitch
 
         static string StartCommand { get { return "\"" + Application.ExecutablePath + "\""; } }
 
-        static bool StartsWithWindows()
+        public static bool StartsWithWindows()
         {
             using (var key = Registry.CurrentUser.OpenSubKey(RunKey))
                 return key != null && StartCommand.Equals(key.GetValue(Title) as string, StringComparison.OrdinalIgnoreCase);
         }
 
-        static void ToggleStartup()
+        public static void ToggleStartup()
         {
             bool on = StartsWithWindows();
             using (var key = Registry.CurrentUser.CreateSubKey(RunKey))

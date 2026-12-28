@@ -7,6 +7,8 @@ namespace GreeklishSwitch
     public class Shortcut
     {
         public static readonly Shortcut Default = new Shortcut(true, true, false, 0x20);
+        /// <summary>Για την αλλαγή τόνου: Ctrl+Alt+T.</summary>
+        public static readonly Shortcut DefaultAccent = new Shortcut(true, true, false, 'T');
 
         static readonly Dictionary<string, int> Named = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
         {

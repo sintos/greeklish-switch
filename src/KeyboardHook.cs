@@ -28,6 +28,9 @@ namespace GreeklishSwitch
         static readonly HashSet<string> Suggesting =
             new HashSet<string> { "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "excel" };
 
+        /// <summary>Κελιά και γραμμή τύπων του Excel, κείμενο του Word και του Outlook: ποτέ πεδία κωδικού.</summary>
+        static readonly HashSet<string> PlainText = new HashSet<string> { "EXCEL7", "EXCEL6", "EXCEL<", "_WwG" };
+
         /// <summary>Editors που, χωρίς επιλογή, αντιγράφουν ολόκληρη τη γραμμή.</summary>
         static readonly HashSet<string> CopyWholeLine = new HashSet<string>
         {
@@ -50,7 +53,7 @@ namespace GreeklishSwitch
         Token last;            // η προηγούμενη λέξη, αν την ακολούθησε ακριβώς ένα κενό
         Undo undo;
         bool caps, resetDecider;
-        int lastKeyTime, renewTime;
+        int lastKeyTime, renewTime, letterTime;
         IntPtr focus;
         uint focusThread;
         readonly uint ownProcess = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
@@ -65,7 +68,7 @@ namespace GreeklishSwitch
         /// <summary>Ο χρήστης μετατρέπει συχνά αυτή τη λέξη με το χέρι.</summary>
         public event Action<Suggestion> Learned;
         public event Action<Lang> Switched { add { corrector.Switched += value; } remove { corrector.Switched -= value; } }
-        public event Action Accented { add { corrector.Accented += value; } remove { corrector.Accented -= value; } }
+        public event Action<Mark> Marked { add { corrector.Marked += value; } remove { corrector.Marked -= value; } }
         readonly Learner learner = new Learner();
 
         public KeyboardHook(Settings settings)
@@ -100,7 +103,11 @@ namespace GreeklishSwitch
 
         void Lookup(IDictionaryCheck dict)
         {
-            var decider = new Decider(dict, settings.FindRule, () => settings.AddAccents);
+            var decider = new Decider(dict, settings.FindRule, () => settings.Options.AddAccents);
+            // Η πρώτη αναζήτηση αργεί πάνω από το όριο του Ask, και η πρώτη λέξη του χρήστη έμενε αδιόρθωτη.
+            try { WarmUp(decider); }
+            catch (Exception) { }
+            decider.Reset();
             while (true)
             {
                 work.WaitOne();
@@ -109,6 +116,17 @@ namespace GreeklishSwitch
                 catch (Exception) { decider.Reset(); }
                 j.Done.Set();
             }
+        }
+
+        static void WarmUp(Decider decider)
+        {
+            foreach (string word in new[] { "kai", "eimai", "kalhmera", "hello" })
+                foreach (Lang lang in new[] { Lang.En, Lang.El })
+                {
+                    var t = new Token { Lang = lang };
+                    foreach (char c in word) t.Keys.Add(new Key(c, false));
+                    decider.Commit(t);
+                }
         }
 
         /// <summary>Τρέχει στο thread του λεξικού. Σταματά μετά από 100 ms, ώστε να μην κολλά ποτέ η πληκτρολόγηση.</summary>
@@ -204,8 +222,12 @@ namespace GreeklishSwitch
             {
                 focus = window;
                 app = Native.ProcessName(pid);
+                // Αν η εστίαση άλλαξε στη μέση μιας λέξης, τα υπόλοιπα γράμματα μόνα τους θα διορθώνονταν λάθος
+                // («kalh» + «mera» → «kalhμέρα»). Αυτή η λέξη μένει όπως γράφτηκε.
+                bool middle = token.Keys.Count > 0 && Environment.TickCount - letterTime < 1000;
                 Forget();
                 token.Uncertain = false;
+                token.Poisoned = middle;
             }
             focusThread = thread;
             if (pid == ownProcess) { Forget(); return false; }   // το παράθυρο με τις λέξεις
@@ -218,7 +240,10 @@ namespace GreeklishSwitch
             }
 
             bool ctrl = Native.IsDown(0x11), alt = Native.IsDown(0x12), win = Native.IsDown(0x5B) || Native.IsDown(0x5C);
-            if (!win && settings.Shortcut.Matches(vk, ctrl, alt, Native.IsDown(0x10))) return ConvertManually();
+            bool shift = Native.IsDown(0x10);
+            Options options = settings.Options;
+            if (!win && options.Shortcut.Matches(vk, ctrl, alt, shift)) return ConvertManually();
+            if (!win && options.AccentShortcut.Matches(vk, ctrl, alt, shift)) return ChangeAccent();
             if (ctrl && alt) { token.Poisoned = true; undo = null; return false; }   // χαρακτήρες AltGr
             if (ctrl || alt || win) { Forget(); return false; }
 
@@ -257,24 +282,25 @@ namespace GreeklishSwitch
 
         void Append(Key key, Lang lang)
         {
+            letterTime = Environment.TickCount;
             last = null;
             if (token.Keys.Count == 0 && !token.Poisoned)
             {
                 token.Lang = lang;
-                guard.Request();
+                if (PlainText.Contains(Native.ClassName(focus))) guard.SetPlainText(); else guard.Request();
             }
             else if (token.Lang != lang || token.Shown != null) token.Poisoned = true;
             if (token.Keys.Count >= 60) token.Poisoned = true;
             if (!token.Poisoned) token.Keys.Add(key);
         }
 
-        void Rewrite(int delete, string text, ushort thenPress, Lang to, bool releaseModifiers, bool accentOnly = false)
+        void Rewrite(int delete, string text, ushort thenPress, Lang to, bool releaseModifiers, Mark mark = Mark.None)
         {
             corrector.Start(new Corrector.Fix
             {
                 Delete = delete, Text = text, ThenPress = thenPress, To = to, Focus = focus, Thread = focusThread,
                 Slow = app == "notepad", Suggests = Suggesting.Contains(app), ReleaseModifiers = releaseModifiers,
-                AccentOnly = accentOnly
+                Mark = mark
             });
         }
 
@@ -284,8 +310,10 @@ namespace GreeklishSwitch
             {
                 Undo u = undo;
                 Forget();
-                Rewrite(u.Replacement.Length + 1, u.Original, u.Separator, u.Back, false);
-                string error = u.FromRule ? null : settings.IgnoreWord(u.Word, u.Back);
+                // Ένα μόνο Backspace μπορεί να ήταν τυχαίο, οπότε η λέξη εξαιρείται στη δεύτερη αναίρεση.
+                bool exclude = !u.FromRule && learner.Undone(u.Word, u.Back);
+                Rewrite(u.Replacement.Length + 1, u.Original, u.Separator, u.Back, false, exclude ? Mark.Excluded : Mark.None);
+                string error = exclude ? settings.IgnoreWord(u.Word, u.Back) : null;
                 if (error != null && Failed != null) Failed("Δεν αποθηκεύτηκε η εξαίρεση: " + error);
                 return true;
             }
@@ -333,10 +361,20 @@ namespace GreeklishSwitch
                 if (space) last = t;
                 return false;
             }
-            Rewrite(c.Original.Length, c.Replacement, (ushort)vk, c.To, false, c.From == c.To);
+            Rewrite(c.Original.Length, c.Replacement, (ushort)vk, c.To, false, c.From == c.To ? Mark.Accent : Mark.None);
             if (space)
+            {
                 undo = new Undo { Original = c.Original, Replacement = c.Replacement, Word = c.Word,
                                   Back = c.From, Separator = (ushort)vk, FromRule = c.FromRule };
+                if (!c.FromRule)
+                {
+                    // Οι συντομεύσεις δουλεύουν και στη λέξη που μόλις διορθώθηκε.
+                    t.Shown = c.Replacement.Substring(c.Replacement.LastIndexOf(' ') + 1);
+                    t.Turned = c.From != c.To;
+                    t.Lang = c.To;
+                    last = t;
+                }
+            }
             return true;
         }
 
@@ -373,6 +411,24 @@ namespace GreeklishSwitch
             return true;
         }
 
+        /// <summary>Η δεύτερη συντόμευση: δείχνει την επόμενη μορφή της τελευταίας λέξης, π.χ. πότε, ποτέ, ποτε.</summary>
+        bool ChangeAccent()
+        {
+            undo = null;
+            bool typing = token.Keys.Count > 0;
+            Token t = typing ? token : last;
+            Correction c = t == null || t.Poisoned || !guard.IsSafe ? null : Ask(d => d.NextAccent(t));
+            if (c == null)
+            {
+                corrector.Run(() => { Corrector.ReleaseModifiers(); Tell("Δεν βρέθηκε άλλος τόνος για την τελευταία λέξη"); });
+                return true;
+            }
+            Rewrite(c.Original.Length + (typing ? 0 : 1), c.Replacement, (ushort)(typing ? 0 : VK_SPACE), c.To, true, Mark.Accent);
+            t.Shown = c.Replacement;
+            resetDecider = true;
+            return true;
+        }
+
         /// <summary>Τρέχει στο thread του Corrector, ενώ τα πλήκτρα του χρήστη κρατιούνται.</summary>
         void ConvertSelection(IntPtr window, uint thread, string program)
         {
@@ -387,7 +443,8 @@ namespace GreeklishSwitch
                 return;
             }
             string text = Selection.FromAutomation();
-            if (string.IsNullOrEmpty(text) && !(text == "" && CopyWholeLine.Contains(program)))
+            // Το Google Docs απαντά με ένα σκέτο κενό στη θέση του πραγματικού κειμένου.
+            if (string.IsNullOrWhiteSpace(text) && !(text == "" && CopyWholeLine.Contains(program)))
             {
                 text = Selection.FromCopy(corrector.PressCopy);
                 if (CopyWholeLine.Contains(program) && text.EndsWith("\n")) text = "";

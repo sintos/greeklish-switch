@@ -5,6 +5,9 @@ using System.Threading;
 
 namespace GreeklishSwitch
 {
+    /// <summary>Τι να πει η ένδειξη στην οθόνη, εκτός από την αλλαγή γλώσσας.</summary>
+    enum Mark { None, Accent, Excluded }
+
     /// <summary>
     /// Ξαναγράφει κείμενο στο ενεργό παράθυρο και αλλάζει τη γλώσσα του πληκτρολογίου, σε δικό του thread.
     /// Μερικές εφαρμογές (το Notepad των Windows 11) χάνουν πλήκτρα που φτάνουν όλα μαζί, γι' αυτό στέλνονται
@@ -17,7 +20,8 @@ namespace GreeklishSwitch
             public int Delete;
             public string Text;
             public ushort ThenPress;        // 0 για κανένα
-            public bool Suggests, Slow, ReleaseModifiers, AccentOnly;
+            public bool Suggests, Slow, ReleaseModifiers;
+            public Mark Mark;
             public Lang To;
             public IntPtr Focus;
             public uint Thread;
@@ -42,8 +46,8 @@ namespace GreeklishSwitch
         Action before;
         /// <summary>Η γλώσσα του πληκτρολογίου άλλαξε από εμάς.</summary>
         public event Action<Lang> Switched;
-        /// <summary>Προστέθηκε μόνο ο τόνος, χωρίς αλλαγή γλώσσας.</summary>
-        public event Action Accented;
+        /// <summary>Άλλαξε μόνο ο τόνος, ή μια λέξη μπήκε στις εξαιρέσεις.</summary>
+        public event Action<Mark> Marked;
         bool busy, slow;   // slow: για την εφαρμογή της τελευταίας διόρθωσης
 
         public Corrector()
@@ -234,8 +238,9 @@ namespace GreeklishSwitch
             }
             if (f.ThenPress != 0 && !Press(Vk(f.ThenPress, false), Vk(f.ThenPress, true), window)) return;
             SwitchLanguage(f.Focus, f.Thread, f.To);   // μήπως η εφαρμογή γύρισε πίσω μόνη της
-            if (known && was != f.To && Switched != null) Switched(f.To);
-            else if (f.AccentOnly && Accented != null) Accented();
+            bool turned = known && was != f.To;
+            if (f.Mark == Mark.Excluded || (f.Mark != Mark.None && !turned)) { if (Marked != null) Marked(f.Mark); }
+            else if (turned && Switched != null) Switched(f.To);
         }
 
         /// <summary>

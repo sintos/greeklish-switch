@@ -56,7 +56,7 @@ namespace GreeklishSwitch
         }
     }
 
-    /// <summary>Οι εξαιρούμενες εφαρμογές και οι λέξεις του χρήστη, στο settings.json δίπλα στο πρόγραμμα.</summary>
+    /// <summary>Οι επιλογές, οι εξαιρούμενες εφαρμογές και οι λέξεις του χρήστη, στο settings.json δίπλα στο πρόγραμμα.</summary>
     class Settings
     {
         class Data
@@ -67,6 +67,12 @@ namespace GreeklishSwitch
             public bool? AddAccents { get; set; }
             public bool? ShowIndicator { get; set; }
             public string Shortcut { get; set; }
+            public string AccentShortcut { get; set; }
+            public string IndicatorSize { get; set; }
+            public double? IndicatorSeconds { get; set; }
+            public string GreekColor { get; set; }
+            public string EnglishColor { get; set; }
+            public string AccentColor { get; set; }
             public List<string> IgnoredWords { get; set; }   // έως την έκδοση 1.1: λέξεις που δεν αλλάζουν ποτέ
         }
 
@@ -82,23 +88,20 @@ namespace GreeklishSwitch
 
         readonly object gate = new object();
         HashSet<string> apps = new HashSet<string>(DefaultApps);
-        volatile bool addAccents, showIndicator = true;
-        volatile Shortcut shortcut = Shortcut.Default;
+        volatile Options options = new Options();
         // Δεν τροποποιείται ποτέ αφού αποθηκευτεί εδώ: κάθε αλλαγή αντικαθιστά όλο το αντικείμενο.
         WordRules greek = new WordRules(Lang.El), english = new WordRules(Lang.En);
 
-        /// <summary>Αν προστίθενται τόνοι και σε όσα γράφονται ήδη στα ελληνικά.</summary>
-        public bool AddAccents { get { return addAccents; } }
-        /// <summary>Αν φαίνεται για λίγο στην οθόνη η νέα γλώσσα.</summary>
-        public bool ShowIndicator { get { return showIndicator; } }
-        public Shortcut Shortcut { get { return shortcut; } }
+        public Options Options { get { return options; } }
+        /// <summary>True όταν δεν υπήρχε αρχείο ρυθμίσεων, δηλαδή η εφαρμογή ανοίγει για πρώτη φορά.</summary>
+        public bool FirstRun { get; private set; }
 
         /// <summary>Διαβάζει το αρχείο. Αν δεν είναι έγκυρο, κρατά τις τρέχουσες τιμές και επιστρέφει το σφάλμα.</summary>
         public string Load()
         {
             try
             {
-                if (!File.Exists(FilePath)) return Save();
+                if (!File.Exists(FilePath)) { FirstRun = true; return Save(); }
                 var d = new JavaScriptSerializer().Deserialize<Data>(File.ReadAllText(FilePath, Encoding.UTF8));
                 if (d == null) return "Το settings.json είναι άδειο.";
                 var el = new WordRules(Lang.El);
@@ -112,9 +115,22 @@ namespace GreeklishSwitch
                     greek = el;
                     english = en;
                 }
-                addAccents = d.AddAccents ?? false;
-                showIndicator = d.ShowIndicator ?? true;
-                shortcut = Shortcut.Parse(d.Shortcut) ?? Shortcut.Default;
+                var normal = new IndicatorStyle();
+                options = new Options
+                {
+                    AddAccents = d.AddAccents ?? false,
+                    ShowIndicator = d.ShowIndicator ?? true,
+                    Shortcut = Shortcut.Parse(d.Shortcut) ?? Shortcut.Default,
+                    AccentShortcut = Shortcut.Parse(d.AccentShortcut) ?? Shortcut.DefaultAccent,
+                    Style = new IndicatorStyle
+                    {
+                        Size = Array.IndexOf(IndicatorStyle.Sizes, d.IndicatorSize) < 0 ? normal.Size : d.IndicatorSize,
+                        Seconds = Math.Max(0.5, Math.Min(10, d.IndicatorSeconds ?? normal.Seconds)),
+                        Greek = IndicatorStyle.Color(d.GreekColor, normal.Greek),
+                        English = IndicatorStyle.Color(d.EnglishColor, normal.English),
+                        Accent = IndicatorStyle.Color(d.AccentColor, normal.Accent)
+                    }
+                };
                 return d.IgnoredWords != null ? Save() : null;
             }
             catch (Exception e) { return e.Message; }
@@ -148,32 +164,26 @@ namespace GreeklishSwitch
         {
             var sb = new StringBuilder("{\r\n");
             var js = new JavaScriptSerializer();
+            Action<string, object> line = (name, value) => sb.Append("  \"" + name + "\": " + js.Serialize(value) + ",\r\n");
             lock (gate)
             {
-                var names = new List<string>(apps);
-                names.Sort(StringComparer.Ordinal);
-                sb.Append("  \"AddAccents\": " + js.Serialize(addAccents) + ",\r\n");
-                sb.Append("  \"ShowIndicator\": " + js.Serialize(showIndicator) + ",\r\n");
-                sb.Append("  \"Shortcut\": " + js.Serialize(shortcut.ToString()) + ",\r\n");
-                Append(sb, "ExcludedApps", '[', ']', names.ConvertAll(a => js.Serialize(a)));
+                Options o = options;
+                line("AddAccents", o.AddAccents);
+                line("ShowIndicator", o.ShowIndicator);
+                line("IndicatorSize", o.Style.Size);
+                line("IndicatorSeconds", o.Style.Seconds);
+                line("GreekColor", IndicatorStyle.Hex(o.Style.Greek));
+                line("EnglishColor", IndicatorStyle.Hex(o.Style.English));
+                line("AccentColor", IndicatorStyle.Hex(o.Style.Accent));
+                line("Shortcut", o.Shortcut.ToString());
+                line("AccentShortcut", o.AccentShortcut.ToString());
+                WordFile.Append(sb, "ExcludedApps", '[', ']', ExcludedApps.ConvertAll(a => js.Serialize(a)));
                 sb.Append(",\r\n");
-                foreach (WordRules r in new[] { greek, english })
-                {
-                    var lines = new List<string>();
-                    foreach (var p in r.All) lines.Add(js.Serialize(p.Key) + ": " + js.Serialize(p.Value));
-                    Append(sb, r.From == Lang.El ? "GreekToEnglish" : "EnglishToGreek", '{', '}', lines);
-                    sb.Append(r.From == Lang.El ? ",\r\n" : "\r\n}\r\n");
-                }
+                WordFile.AppendWords(sb, greek, english);
+                sb.Append("}\r\n");
                 try { File.WriteAllText(FilePath, sb.ToString(), new UTF8Encoding(false)); return null; }
                 catch (Exception e) { return e.Message; }
             }
-        }
-
-        static void Append(StringBuilder sb, string name, char open, char close, List<string> lines)
-        {
-            sb.Append("  \"" + name + "\": " + open);
-            for (int i = 0; i < lines.Count; i++) sb.Append(i == 0 ? "\r\n    " : ",\r\n    ").Append(lines[i]);
-            sb.Append(lines.Count == 0 ? "" : "\r\n  ").Append(close);
         }
 
         public bool IsExcluded(string app) { lock (gate) return apps.Contains(app); }
@@ -181,12 +191,6 @@ namespace GreeklishSwitch
         public WordRules Rules(Lang from) { lock (gate) return from == Lang.El ? greek : english; }
 
         public string FindRule(string keys, Lang from) { return Rules(from).Find(keys); }
-
-        public string SetRules(WordRules newGreek, WordRules newEnglish)
-        {
-            lock (gate) { greek = newGreek; english = newEnglish; }
-            return Save();
-        }
 
         /// <summary>Να μην αλλάξει ποτέ ξανά αυτή η λέξη (αφού ο χρήστης αναίρεσε τη διόρθωσή της).</summary>
         public string IgnoreWord(string word, Lang from) { return SetWord(word, "", from); }
@@ -211,13 +215,13 @@ namespace GreeklishSwitch
             get { lock (gate) { var l = new List<string>(apps); l.Sort(StringComparer.Ordinal); return l; } }
         }
 
-        public string SetOptions(IEnumerable<string> excluded, bool accents, bool indicator, Shortcut keys)
+        public string SetOptions(Options o) { options = o; return Save(); }
+
+        /// <summary>Όλα όσα δείχνει το παράθυρο ρυθμίσεων, με μία εγγραφή.</summary>
+        public string SetAll(Options o, IEnumerable<string> excluded, WordRules newGreek, WordRules newEnglish)
         {
-            lock (gate) apps = Normalize(excluded);
-            addAccents = accents;
-            showIndicator = indicator;
-            shortcut = keys;
-            return Save();
+            lock (gate) { apps = Normalize(excluded); greek = newGreek; english = newEnglish; }
+            return SetOptions(o);
         }
 
         public string ToggleApp(string app)
