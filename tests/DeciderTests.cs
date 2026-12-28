@@ -23,7 +23,7 @@ namespace GreeklishSwitch
             // κανόνες: κείμενο, αποτέλεσμα, κείμενο, αποτέλεσμα...
             var own = new WordRules(lang);
             for (int i = 0; i < rules.Length; i += 2) Check("rule " + rules[i], null, own.Add(rules[i], rules[i + 1]));
-            var d = new Decider(dict, (k, l) => l == own.From ? own.Find(k) : null);
+            var d = new Decider(dict, (k, l) => l == own.From ? own.Find(k) : null, () => accents);
             var screen = new StringBuilder();
             foreach (string word in keys.Split(' '))
             {
@@ -66,6 +66,31 @@ namespace GreeklishSwitch
                 plain.Append(LayoutMap.Render(ks, lang)).Append(' ');
             }
             Check("[same " + lang + "] " + keys, plain.ToString().TrimEnd(' '), Type(keys, lang, false));
+        }
+
+        static Token TokenOf(string keys, Lang lang)
+        {
+            var t = new Token { Lang = lang };
+            foreach (char c in keys) t.Keys.Add(new Key(c, char.IsUpper(c)));
+            return t;
+        }
+
+        static string Show(Suggestion s) { return s == null ? null : s.Typed + ">" + s.Result; }
+
+        static void Selected(string text, string expected, Lang expectedTo)
+        {
+            Lang to;
+            string got = new Decider(dict, (k, l) => null).ConvertText(text, out to);
+            Check("[selected] " + text, expected, got);
+            if (expected != null) Check("[selected, language] " + text, "" + expectedTo, "" + to);
+        }
+
+        static bool accents;
+        static void Accents(string keys, string expected)
+        {
+            accents = true;
+            Check("[accents] " + keys, expected, Type(keys, Lang.El, false));
+            accents = false;
         }
 
         [DllImport("user32.dll")] static extern IntPtr LoadKeyboardLayout(string id, uint flags);
@@ -212,6 +237,49 @@ namespace GreeklishSwitch
             var kai = new Token { Lang = Lang.En };
             foreach (char c in "kai") kai.Keys.Add(new Key(c, false));
             Check("force", "και", d.Force(kai).Replacement);
+
+            Check("force, automatic", "True", d.Force(TokenOf("kalhmera", Lang.En)).Automatic.ToString());
+            Check("force, not automatic", "False", d.Force(TokenOf("kai", Lang.En)).Automatic.ToString());
+
+            // Επιλεγμένο κείμενο
+            Selected("kalhmera, eimai sto grafeio", "καλημέρα, είμαι στο γραφείο", Lang.El);
+            Selected("ηελλο ςορλδ, ηος αρε υοθ;", "hello world, how are youq", Lang.En);
+            Selected("΅ηατ ισ τηισ?", "What is this?", Lang.En);
+            Selected("ΐτη τηε οφφιψε", "With the office", Lang.En);
+            Selected("steile moy to office sto info@example.com", "στείλε μου το office στο info@example.com", Lang.El);
+            Selected("Kalhmera\r\n\r\n  ti  kaneiw\tkala", "Καλημέρα\r\n\r\n  τι  κανεις\tκαλά", Lang.El);
+            Selected("KALHMERA KAI KALO MHNA", "ΚΑΛΗΜΕΡΑ ΚΑΙ ΚΑΛΟ ΜΗΝΑ", Lang.El);
+            Selected("θέλω το σπίτι ηερε", "θέλω το σπίτι here", Lang.En);
+            Selected("kai me to", "και με το", Lang.El);
+            Selected("den jerv;", "δεν ξέρω;", Lang.El);
+            Selected("12345 --- 6.7", null, Lang.El);
+            Selected("https://www.example.com/a", null, Lang.El);
+
+            // Τόνοι σε κείμενο γραμμένο ήδη στα ελληνικά
+            Accents("eimai sto spiti kai perimenv", "είμαι στο σπίτι και περιμένω");
+            Accents("Kalhmera, ti kaneiw", "Καλημέρα, τι κανεις");
+            Accents("me lene Maria kai menv sthn Auhna", "με λένε Μαρία και μένω στην Αθήνα");
+            Accents("o dromow einai kleistow. H polh einai megalh", "ο δρόμος είναι κλειστός. Η πόλη είναι μεγάλη");
+            Accents("u;elv na p;av", "θέλω να πάω");
+            Accents("pv pote alla ua doyme", "πω ποτε αλλα θα δούμε");
+            Check("accents off", "ειμαι σπιτι", Type("eimai spiti", Lang.El, false));
+
+            // Λέξεις που μαθαίνει
+            var learner = new Learner();
+            Check("learn 1", null, Show(learner.Converted(d.Force(TokenOf("kai", Lang.En)))));
+            Check("learn 2", "kai>και", Show(learner.Converted(d.Force(TokenOf("Kai,", Lang.En)))));
+            Check("learn 3", null, Show(learner.Converted(d.Force(TokenOf("kai", Lang.En)))));
+            Check("learn, automatic", null, Show(learner.Converted(d.Force(TokenOf("kalhmera", Lang.En)))) ?? Show(learner.Converted(d.Force(TokenOf("kalhmera", Lang.En)))));
+            var back = d.Force(TokenOf("meta", Lang.En));
+            learner.Converted(back); learner.TakenBack(back);
+            Check("learn, taken back", null, Show(learner.Converted(back)));
+            Check("learn, then again", "meta>" + back.Replacement, Show(learner.Converted(back)));
+
+            // Συντομεύσεις
+            foreach (string s in new[] { "Ctrl+Alt+Space", "Ctrl+Shift+K", "F9", "Pause", "Ctrl+Alt+Shift+F12", "Ctrl+Shift+1" })
+                Check("shortcut " + s, s, "" + Shortcut.Parse(s));
+            foreach (string s in new[] { "", "Space", "A", "Alt+Q", "Ctrl+C", "Shift+A", "Ctrl+Alt+Tab", "Ctrl+Shift+A+B", "F99", "Ctrl+Alt" })
+                Check("shortcut refused " + s, "", "" + Shortcut.Parse(s));
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
             for (int i = 0; i < 20; i++) Type("oikogeneiaka", Lang.En, false);

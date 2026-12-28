@@ -7,7 +7,9 @@ namespace GreeklishSwitch
     /// <summary>Όσα γράφτηκαν ανάμεσα σε δύο κενά.</summary>
     public class Token
     {
-        public readonly List<Key> Keys = new List<Key>();
+        public readonly List<Key> Keys;
+        public Token() : this(new List<Key>()) { }
+        public Token(List<Key> keys) { Keys = keys; }
         public Lang Lang;
         /// <summary>Γράφτηκε αμέσως μετά από κλικ ή μετακίνηση του δρομέα, άρα μπορεί να είναι μέρος άλλης λέξης.</summary>
         public bool Uncertain;
@@ -15,6 +17,8 @@ namespace GreeklishSwitch
         public bool Poisoned;
         /// <summary>Το κείμενο στην οθόνη, όταν μια χειροκίνητη μετατροπή το έκανε να διαφέρει από τα πλήκτρα.</summary>
         public string Shown;
+        /// <summary>Δείχνει τώρα την άλλη γλώσσα από αυτή που γράφτηκε, με μετατροπή από τον χρήστη.</summary>
+        public bool Turned;
 
         public string Text { get { return Shown ?? LayoutMap.Render(Keys, Lang); } }
     }
@@ -24,7 +28,8 @@ namespace GreeklishSwitch
         public string Original;     // τι υπάρχει τώρα στην οθόνη
         public string Replacement;  // τι θα έπρεπε να υπάρχει
         public string Word;         // η λέξη που την προκάλεσε (με αναίρεση μπαίνει στις εξαιρέσεις)
-        public Lang To;
+        public Lang From, To;       // ίδιες όταν προστέθηκε μόνο τόνος
+        public bool Automatic;      // μετατροπή με το χέρι που θα γινόταν και αυτόματα
         public bool FromRule;       // λέξη του ίδιου του χρήστη, οπότε η αναίρεση δεν πρέπει να την αλλάξει
     }
 
@@ -39,6 +44,7 @@ namespace GreeklishSwitch
 
         readonly IDictionaryCheck dict;
         readonly Func<string, Lang, string> findRule;
+        readonly Func<bool> addAccents;
 
         // Αμφίβολες λέξεις που περιμένουν την επόμενη για να ξεκαθαρίσουν.
         readonly List<KeyValuePair<string, string>> pending = new List<KeyValuePair<string, string>>();
@@ -46,8 +52,9 @@ namespace GreeklishSwitch
         bool established;
         Lang lang;
 
-        public Decider(IDictionaryCheck dict, Func<string, Lang, string> findRule)
+        public Decider(IDictionaryCheck dict, Func<string, Lang, string> findRule, Func<bool> addAccents = null)
         {
+            this.addAccents = addAccents;
             this.dict = dict;
             this.findRule = findRule;
         }
@@ -74,6 +81,7 @@ namespace GreeklishSwitch
 
             string current = t.Text, replacement;
             bool fromRule;
+            bool sure = established;
             Verdict v = Judge(t, current, out replacement, out fromRule);
             Correction result = null;
 
@@ -85,6 +93,7 @@ namespace GreeklishSwitch
                     Original = string.Join(" ", pending.Select(p => p.Key)),
                     Replacement = string.Join(" ", pending.Select(p => p.Value)),
                     Word = Core(current) ?? current,
+                    From = t.Lang,
                     To = LayoutMap.Other(t.Lang),
                     FromRule = fromRule
                 };
@@ -101,12 +110,89 @@ namespace GreeklishSwitch
             {
                 pending.Clear();
                 if (v == Verdict.Keep) established = true;
+                if (v == Verdict.Keep || (v == Verdict.Ambiguous && sure)) result = Accent(t, current);
             }
 
             // Μια νέα πρόταση μπορεί κάλλιστα να είναι στην άλλη γλώσσα.
             if (current != null && current.Length > 0 && ".!?".IndexOf(current[current.Length - 1]) >= 0)
                 established = false;
             return result;
+        }
+
+        /// <summary>Προσθέτει τον τόνο σε ελληνική λέξη που γράφτηκε στα ελληνικά χωρίς αυτόν, αν το θέλει ο χρήστης.</summary>
+        Correction Accent(Token t, string current)
+        {
+            if (t.Lang != Lang.El || t.Uncertain || addAccents == null || !addAccents()) return null;
+            if (LayoutMap.StripAccents(current) != current) return null;
+            string accented = FixTarget(current, Lang.El);
+            if (accented == null || accented == current) return null;
+            return new Correction { Original = current, Replacement = accented, Word = Core(current), From = Lang.El, To = Lang.El };
+        }
+
+        /// <summary>
+        /// Μετατρέπει επιλεγμένο κείμενο. Η λάθος γλώσσα είναι αυτή με τα περισσότερα γράμματα. Λέξεις που βγάζουν
+        /// νόημα μόνο όπως είναι δεν αλλάζουν. Επιστρέφει null όταν δεν υπάρχει τίποτα να μετατραπεί.
+        /// </summary>
+        public string ConvertText(string text, out Lang to)
+        {
+            int greek = text.Count(WordRules.IsGreek), latin = text.Count(c => (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'));
+            Lang from = greek > latin ? Lang.El : Lang.En;
+            to = LayoutMap.Other(from);
+            var parts = new List<string>();
+            var made = new List<string>();
+            var verdicts = new List<Verdict>();
+            for (int i = 0; i < text.Length; )
+            {
+                int start = i;
+                while (i < text.Length && !char.IsWhiteSpace(text[i])) i++;
+                if (i == start) i++;
+                string part = text.Substring(start, i - start), converted;
+                verdicts.Add(ConvertWord(part, from, out converted));
+                parts.Add(part);
+                made.Add(converted);
+            }
+            // Οι αμφίβολες λέξεις ακολουθούν την προηγούμενη βέβαιη, ή την επόμενη αν δεν υπάρχει.
+            int first = verdicts.FindIndex(v => v == Verdict.Keep || v == Verdict.Switch);
+            Verdict near = first < 0 ? Verdict.Switch : verdicts[first];
+            var sb = new System.Text.StringBuilder(text.Length);
+            for (int i = 0; i < parts.Count; i++)
+            {
+                if (verdicts[i] == Verdict.Keep || verdicts[i] == Verdict.Switch) near = verdicts[i];
+                Verdict v = verdicts[i] == Verdict.Ambiguous ? near : verdicts[i];
+                sb.Append(v == Verdict.Switch ? made[i] : parts[i]);
+            }
+            string result = sb.ToString();
+            return result == text ? null : result;
+        }
+
+        Verdict ConvertWord(string word, Lang from, out string converted)
+        {
+            converted = word;
+            if (!word.Any(char.IsLetter)) return Verdict.None;
+            // Διευθύνσεις και κωδικοί γράφονται με λατινικά, άρα είναι ήδη σωστά.
+            if (from == Lang.En && (word.IndexOf('@') >= 0 || word.Contains("://") || word.StartsWith("www.", StringComparison.OrdinalIgnoreCase)
+                                    || word.Any(char.IsDigit))) return Verdict.None;
+            List<Key> keys = LayoutMap.KeysOf(word, from);
+            if (keys == null) return Verdict.None;
+
+            Lang to = LayoutMap.Other(from);
+            string rule = ApplyRule(new Token(keys) { Lang = from });
+            if (!string.IsNullOrEmpty(rule)) { converted = rule; return Verdict.Switch; }
+            string other = LayoutMap.Render(keys, to);
+            if (other == null)   // το τελευταίο «;» είναι τόνος στην ελληνική διάταξη
+            {
+                if (word.Length < 2 || word[word.Length - 1] != ';') return Verdict.None;
+                Verdict v = ConvertWord(word.Substring(0, word.Length - 1), from, out converted);
+                converted += ";";
+                return v;
+            }
+
+            string known = FixTarget(other, to);
+            bool capitals = word.Count(char.IsLetter) > 1 && !word.Any(char.IsLower);
+            string core = Core(word);
+            bool plausible = core != null && IsPlausible(core, from);
+            converted = known == null || capitals ? other : known;
+            return known == null ? (plausible ? Verdict.Keep : Verdict.Switch) : (plausible ? Verdict.Ambiguous : Verdict.Switch);
         }
 
         /// <summary>Χειροκίνητη μετατροπή: δίνει πάντα την άλλη ανάγνωση, με τόνο αν είναι γνωστός.</summary>
@@ -116,13 +202,17 @@ namespace GreeklishSwitch
             Lang to = LayoutMap.Other(t.Lang);
             string other = LayoutMap.Render(t.Keys, to);
             if (current == null || other == null) return null;
-            string rule = ApplyRule(t);
+            string rule = ApplyRule(t), automatic;
+            bool fromRule;
             return new Correction
             {
                 Original = current,
                 Replacement = !string.IsNullOrEmpty(rule) ? rule : FixTarget(other, to) ?? other,
                 Word = Core(current) ?? current,
-                To = to
+                From = t.Lang,
+                To = to,
+                FromRule = !string.IsNullOrEmpty(rule),
+                Automatic = Judge(t, current, out automatic, out fromRule) == Verdict.Switch
             };
         }
 

@@ -62,7 +62,7 @@ namespace GreeklishSwitch
             dirty = false;
         }
 
-        static Button Button(string text, EventHandler click)
+        internal static Button Button(string text, EventHandler click)
         {
             var b = new Button { Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(8, 2, 8, 2) };
             b.Click += click;

@@ -6,7 +6,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("GreeklishSwitch")]
-[assembly: AssemblyVersion("1.2.2.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 
 namespace GreeklishSwitch
 {
@@ -25,7 +25,11 @@ namespace GreeklishSwitch
         static NotifyIcon tray;
         static Icon active, paused;
         static WordsForm words;
-        static ToolStripMenuItem pauseItem, appItem, startItem;
+        static OptionsForm options;
+        static Indicator indicator;
+        static ToolStripMenuItem pauseItem, appItem, startItem, learnItem;
+        static Suggestion learned;
+        static bool balloonLearns;
 
         [STAThread]
         static void Main(string[] args)
@@ -41,7 +45,13 @@ namespace GreeklishSwitch
                 string error = settings.Load();
                 hook = new KeyboardHook(settings);
                 CreateTray();
-                hook.Failed += message => tray.ShowBalloonTip(5000, Title, message, ToolTipIcon.Warning);
+                indicator = new Indicator();
+                IntPtr made = indicator.Handle;   // το παράθυρο δημιουργείται εδώ, στο thread του μενού
+                var ui = SynchronizationContext.Current;
+                hook.Failed += message => ui.Post(x => { balloonLearns = false; tray.ShowBalloonTip(5000, Title, message, ToolTipIcon.Warning); }, null);
+                hook.Notice += message => ui.Post(x => indicator.ShowText(message, 2500), null);
+                hook.Switched += lang => ui.Post(x => { if (settings.ShowIndicator) indicator.ShowLanguage(lang); }, null);
+                hook.Learned += s => ui.Post(x => Offer(s), null);
                 try { hook.Start(); }
                 catch (Exception e)
                 {
@@ -49,10 +59,10 @@ namespace GreeklishSwitch
                     MessageBox.Show(e.Message, Title, MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return;
                 }
-                var ui = SynchronizationContext.Current;
                 ThreadPool.RegisterWaitForSingleObject(exit, (s, timedOut) => ui.Post(x => Application.Exit(), null), null, -1, true);
                 if (error != null) ShowSettingsError(error);
                 if (args.Length == 1 && args[0] == "--words") ShowWords();
+                if (args.Length == 1 && args[0] == "--options") ShowOptions();
                 Application.Run();
                 tray.Visible = false;
             }
@@ -82,13 +92,17 @@ namespace GreeklishSwitch
             appItem = new ToolStripMenuItem("", null, (s, e) => Report(settings.ToggleApp((string)appItem.Tag)));
             startItem = new ToolStripMenuItem("Εκκίνηση με τα Windows", null, (s, e) => ToggleStartup());
 
+            learnItem = new ToolStripMenuItem("", null, (s, e) => Learn()) { Available = false };
+
             var menu = new ContextMenuStrip();
             menu.Items.Add(new ToolStripLabel(Title + " " + Version) { ForeColor = SystemColors.GrayText });
             menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(learnItem);
             menu.Items.Add(pauseItem);
             menu.Items.Add(appItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Οι λέξεις μου…", null, (s, e) => ShowWords());
+            menu.Items.Add("Ρυθμίσεις…", null, (s, e) => ShowOptions());
             menu.Items.Add(startItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Έξοδος", null, (s, e) => Application.Exit());
@@ -104,6 +118,7 @@ namespace GreeklishSwitch
             };
 
             tray = new NotifyIcon { Icon = active, Text = Title + " " + Version, ContextMenuStrip = menu, Visible = true };
+            tray.BalloonTipClicked += (s, e) => { if (balloonLearns) Learn(); };
             tray.DoubleClick += (s, e) => TogglePause();
         }
 
@@ -112,6 +127,31 @@ namespace GreeklishSwitch
             if (words == null || words.IsDisposed) { words = new WordsForm(settings); words.Show(); }
             if (words.WindowState == FormWindowState.Minimized) words.WindowState = FormWindowState.Normal;
             words.Activate();
+        }
+
+        static void ShowOptions()
+        {
+            if (options == null || options.IsDisposed) { options = new OptionsForm(settings); options.Show(); }
+            if (options.WindowState == FormWindowState.Minimized) options.WindowState = FormWindowState.Normal;
+            options.Activate();
+        }
+
+        /// <summary>Προτείνει να μπει η λέξη στις λέξεις του χρήστη. Η πρόταση μένει και στο μενού.</summary>
+        static void Offer(Suggestion s)
+        {
+            learned = s;
+            learnItem.Text = "Να μετατρέπεται πάντα: " + s.Typed + " → " + s.Result;
+            learnItem.Available = true;
+            balloonLearns = true;
+            tray.ShowBalloonTip(8000, "Να μετατρέπεται πάντα;", s.Typed + " → " + s.Result + "\nΚάνε κλικ εδώ για να μπει στις λέξεις σου.", ToolTipIcon.Info);
+        }
+
+        static void Learn()
+        {
+            if (learned == null) return;
+            Report(settings.SetWord(learned.Typed, learned.Result, learned.From));
+            learned = null;
+            learnItem.Available = false;
         }
 
         static void TogglePause()

@@ -108,6 +108,26 @@ namespace GreeklishSwitch
             return sb.ToString();
         }
 
+        /// <summary>Τα πλήκτρα, μαζί με τα κεφαλαία, που δίνουν αυτό το κείμενο, ή null αν η διάταξη δεν μπορεί να το γράψει.</summary>
+        public static List<Key> KeysOf(string text, Lang lang)
+        {
+            var list = new List<Key>();
+            foreach (char typed in text)
+            {
+                char c = typed == '\u2019' ? '\'' : typed;
+                string keys = KeysFor(c.ToString(), lang);
+                if (keys == null) return null;
+                if (lang == Lang.En) { list.Add(new Key(c, char.IsUpper(c) || c == ':')); continue; }
+                foreach (char k in keys)
+                {
+                    // Το ΅ (Shift+W) και η άνω-κάτω τελεία (Shift+Q) θέλουν Shift, το ς και το «;» όχι.
+                    bool shift = k == ':' || c == ':' || (k == 'w' && c != 'ς') || (char.IsUpper(c) && char.IsLetter(k));
+                    list.Add(new Key(shift ? char.ToUpperInvariant(k) : k, shift));
+                }
+            }
+            return list;
+        }
+
         /// <summary>Τι δείχνουν σε μια διάταξη τα πλήκτρα (πεζά, διάταξη ΗΠΑ).</summary>
         public static string Show(string keys, Lang lang)
         {

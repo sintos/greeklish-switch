@@ -64,10 +64,13 @@ namespace GreeklishSwitch
             public List<string> ExcludedApps { get; set; }
             public Dictionary<string, string> GreekToEnglish { get; set; }
             public Dictionary<string, string> EnglishToGreek { get; set; }
+            public bool? AddAccents { get; set; }
+            public bool? ShowIndicator { get; set; }
+            public string Shortcut { get; set; }
             public List<string> IgnoredWords { get; set; }   // έως την έκδοση 1.1: λέξεις που δεν αλλάζουν ποτέ
         }
 
-        static readonly string[] DefaultApps =
+        public static readonly string[] DefaultApps =
         {
             // τερματικά
             "windowsterminal", "openconsole", "conhost", "cmd", "powershell", "pwsh", "mintty", "wezterm-gui", "alacritty", "putty", "kitty",
@@ -79,8 +82,16 @@ namespace GreeklishSwitch
 
         readonly object gate = new object();
         HashSet<string> apps = new HashSet<string>(DefaultApps);
+        volatile bool addAccents, showIndicator = true;
+        volatile Shortcut shortcut = Shortcut.Default;
         // Δεν τροποποιείται ποτέ αφού αποθηκευτεί εδώ: κάθε αλλαγή αντικαθιστά όλο το αντικείμενο.
         WordRules greek = new WordRules(Lang.El), english = new WordRules(Lang.En);
+
+        /// <summary>Αν προστίθενται τόνοι και σε όσα γράφονται ήδη στα ελληνικά.</summary>
+        public bool AddAccents { get { return addAccents; } }
+        /// <summary>Αν φαίνεται για λίγο στην οθόνη η νέα γλώσσα.</summary>
+        public bool ShowIndicator { get { return showIndicator; } }
+        public Shortcut Shortcut { get { return shortcut; } }
 
         /// <summary>Διαβάζει το αρχείο. Αν δεν είναι έγκυρο, κρατά τις τρέχουσες τιμές και επιστρέφει το σφάλμα.</summary>
         public string Load()
@@ -101,6 +112,9 @@ namespace GreeklishSwitch
                     greek = el;
                     english = en;
                 }
+                addAccents = d.AddAccents ?? false;
+                showIndicator = d.ShowIndicator ?? true;
+                shortcut = Shortcut.Parse(d.Shortcut) ?? Shortcut.Default;
                 return d.IgnoredWords != null ? Save() : null;
             }
             catch (Exception e) { return e.Message; }
@@ -112,17 +126,22 @@ namespace GreeklishSwitch
             return Lang.En;
         }
 
-        static HashSet<string> Normalize(List<string> list)
+        static HashSet<string> Normalize(IEnumerable<string> list)
         {
             var set = new HashSet<string>();
             foreach (string s in list)
             {
-                if (s == null) continue;
-                string v = s.Trim().ToLowerInvariant();
-                if (v.EndsWith(".exe")) v = v.Substring(0, v.Length - 4);
+                string v = AppName(s);
                 if (v != "") set.Add(v);
             }
             return set;
+        }
+
+        /// <summary>Το όνομα όπως το συγκρίνουμε: πεζά, χωρίς «.exe».</summary>
+        public static string AppName(string s)
+        {
+            string v = (s ?? "").Trim().ToLowerInvariant();
+            return v.EndsWith(".exe") ? v.Substring(0, v.Length - 4) : v;
         }
 
         string Save()
@@ -133,6 +152,9 @@ namespace GreeklishSwitch
             {
                 var names = new List<string>(apps);
                 names.Sort(StringComparer.Ordinal);
+                sb.Append("  \"AddAccents\": " + js.Serialize(addAccents) + ",\r\n");
+                sb.Append("  \"ShowIndicator\": " + js.Serialize(showIndicator) + ",\r\n");
+                sb.Append("  \"Shortcut\": " + js.Serialize(shortcut.ToString()) + ",\r\n");
                 Append(sb, "ExcludedApps", '[', ']', names.ConvertAll(a => js.Serialize(a)));
                 sb.Append(",\r\n");
                 foreach (WordRules r in new[] { greek, english })
@@ -167,15 +189,34 @@ namespace GreeklishSwitch
         }
 
         /// <summary>Να μην αλλάξει ποτέ ξανά αυτή η λέξη (αφού ο χρήστης αναίρεσε τη διόρθωσή της).</summary>
-        public string IgnoreWord(string word, Lang from)
+        public string IgnoreWord(string word, Lang from) { return SetWord(word, "", from); }
+
+        /// <summary>Προσθέτει μία λέξη, ή αλλάζει αυτή που υπάρχει. Επιστρέφει null ή το σφάλμα.</summary>
+        public string SetWord(string word, string result, Lang from)
         {
+            string keys = LayoutMap.KeysFor(word, from), error;
             lock (gate)
             {
                 var copy = new WordRules(from);
-                foreach (var p in Rules(from).All) copy.Add(p.Key, p.Value);
-                copy.Add(word, "");
+                foreach (var p in Rules(from).All) if (LayoutMap.KeysFor(p.Key, from) != keys) copy.Add(p.Key, p.Value);
+                error = copy.Add(word, result);
+                if (error != null) return error;
                 if (from == Lang.El) greek = copy; else english = copy;
             }
+            return Save();
+        }
+
+        public List<string> ExcludedApps
+        {
+            get { lock (gate) { var l = new List<string>(apps); l.Sort(StringComparer.Ordinal); return l; } }
+        }
+
+        public string SetOptions(IEnumerable<string> excluded, bool accents, bool indicator, Shortcut keys)
+        {
+            lock (gate) apps = Normalize(excluded);
+            addAccents = accents;
+            showIndicator = indicator;
+            shortcut = keys;
             return Save();
         }
 

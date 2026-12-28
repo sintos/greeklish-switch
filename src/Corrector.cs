@@ -40,6 +40,8 @@ namespace GreeklishSwitch
         readonly AutoResetEvent wake = new AutoResetEvent(false), replayed = new AutoResetEvent(false);
         Fix next;
         Action before;
+        /// <summary>Η γλώσσα του πληκτρολογίου άλλαξε από εμάς.</summary>
+        public event Action<Lang> Switched;
         bool busy, slow;   // slow: για την εφαρμογή της τελευταίας διόρθωσης
 
         public Corrector()
@@ -91,6 +93,67 @@ namespace GreeklishSwitch
             wake.Set();
         }
 
+        /// <summary>Καλείται από το hook: εκτελεί μια εργασία, ενώ τα πλήκτρα του χρήστη κρατιούνται.</summary>
+        public void Run(Action task)
+        {
+            lock (gate) { before = task; busy = true; }
+            wake.Set();
+        }
+
+        /// <summary>Αντιγραφή με Ctrl+Insert: σε τερματικό, το Ctrl+C θα σταματούσε το πρόγραμμα που τρέχει.</summary>
+        public void PressCopy()
+        {
+            Send(Vk(0x11, false), Vk(0x2D, false), Vk(0x2D, true), Vk(0x11, true));
+        }
+
+        /// <summary>Γράφει το κείμενο στη θέση της επιλογής. Μεγάλα κείμενα και γραμμές επικολλούνται.</summary>
+        public void Replace(string text, Lang to, IntPtr focus, uint thread, bool slowApp, bool typeFirst)
+        {
+            slow = slowApp;
+            IntPtr window = Native.GetForegroundWindow();
+            Lang was;
+            bool known = TryGetLang(Native.GetKeyboardLayout(thread), out was);
+            SwitchLanguage(focus, thread, to);
+            if (slow) Thread.Sleep(SlowSwitchMs);
+            Settle(focus);
+            // Το Enter σε εφαρμογή μηνυμάτων θα έστελνε το κείμενο, οπότε οι γραμμές δεν πληκτρολογούνται.
+            if (text.Length <= (slow ? 60 : 300) && text.IndexOfAny(new[] { '\r', '\n', '\v', '\t' }) < 0)
+            {
+                foreach (char c in text)
+                    if (!Press(Char(c, false), Char(c, true), window)) return;
+            }
+            else
+            {
+                text = text.Replace("\r\n", "\n").Replace('\r', '\n').Replace('\v', '\n').Replace("\n", "\r\n");
+                // Το Word δίνει στο επικολλημένο κείμενο τη γλώσσα του προηγούμενου γράμματος, και σε αυτό που
+                // πληκτρολογείται τη γλώσσα του πληκτρολογίου. Έτσι ο ορθογράφος του βρίσκει το σωστό λεξικό.
+                if (typeFirst && text.Length > 1 && !char.IsControl(text[0]) && !char.IsSurrogate(text[0]))
+                {
+                    if (!Press(Char(text[0], false), Char(text[0], true), window)) return;
+                    text = text.Substring(1);
+                    Settle(focus);
+                }
+                Selection.Paste(text, () =>
+                {
+                    if (Native.GetForegroundWindow() != window) return;
+                    Send(Vk(0x11, false), Vk(0x56, false), Vk(0x56, true), Vk(0x11, true));
+                    Thread.Sleep(400);
+                    Settle(focus);
+                });
+            }
+            SwitchLanguage(focus, thread, to);
+            if (known && was != to && Switched != null) Switched(to);
+        }
+
+        /// <summary>Αφήνει τα πλήκτρα της συντόμευσης, που ο χρήστης ίσως κρατά ακόμη.</summary>
+        public static void ReleaseModifiers()
+        {
+            // Πρώτα ένα πλήκτρο χωρίς λειτουργία: σκέτα Ctrl+Shift ή Alt αλλάζουν γλώσσα ή ανοίγουν μενού.
+            Send(Vk(0xE8, false), Vk(0xE8, true));
+            foreach (ushort vk in new ushort[] { 0xA4, 0xA5, 0xA2, 0xA3, 0xA0, 0xA1 })
+                if (Native.IsDown(vk)) Send(Vk(vk, true));
+        }
+
         /// <summary>Καλείται από το hook όταν τελειώσει με ένα πλήκτρο που ξαναστάλθηκε.</summary>
         public void ReplayHandled() { replayed.Set(); }
 
@@ -111,7 +174,8 @@ namespace GreeklishSwitch
             {
                 Action wait;
                 lock (gate) { wait = before; before = null; }
-                if (wait != null) wait();
+                try { if (wait != null) wait(); }
+                catch (Exception) { }   // τα πλήκτρα που κρατήθηκαν πρέπει να σταλούν σε κάθε περίπτωση
 
                 Fix fix;
                 var key = new Native.INPUT();
@@ -138,10 +202,9 @@ namespace GreeklishSwitch
         {
             slow = f.Slow;
             IntPtr window = Native.GetForegroundWindow();
-            if (f.ReleaseModifiers)
-                // Πρώτα αφήνεται το Alt, όσο το Ctrl είναι ακόμη πατημένο, για να μην ανοίξει κάποιο μενού.
-                foreach (ushort vk in new ushort[] { 0xA4, 0xA5, 0xA2, 0xA3 })
-                    if (Native.IsDown(vk)) Send(Vk(vk, true));
+            if (f.ReleaseModifiers) ReleaseModifiers();
+            Lang was;
+            bool known = TryGetLang(Native.GetKeyboardLayout(f.Thread), out was);
 
             int delete = f.Delete;
             if (f.Suggests)
@@ -168,6 +231,7 @@ namespace GreeklishSwitch
             }
             if (f.ThenPress != 0 && !Press(Vk(f.ThenPress, false), Vk(f.ThenPress, true), window)) return;
             SwitchLanguage(f.Focus, f.Thread, f.To);   // μήπως η εφαρμογή γύρισε πίσω μόνη της
+            if (known && was != f.To && Switched != null) Switched(f.To);
         }
 
         /// <summary>

@@ -28,6 +28,13 @@ namespace GreeklishSwitch
         static readonly HashSet<string> Suggesting =
             new HashSet<string> { "chrome", "msedge", "firefox", "brave", "opera", "vivaldi", "excel" };
 
+        /// <summary>Editors που, χωρίς επιλογή, αντιγράφουν ολόκληρη τη γραμμή.</summary>
+        static readonly HashSet<string> CopyWholeLine = new HashSet<string>
+        {
+            "code", "code - insiders", "vscodium", "cursor", "windsurf", "zed", "devenv", "sublime_text", "notepad++",
+            "idea64", "pycharm64", "webstorm64", "phpstorm64", "rider64", "clion64", "goland64", "studio64"
+        };
+
         readonly Settings settings;
         readonly FocusGuard guard = new FocusGuard();
         readonly Corrector corrector = new Corrector();
@@ -37,7 +44,7 @@ namespace GreeklishSwitch
         // Η αναζήτηση στο λεξικό γίνεται σε δικό της thread: οι κλήσεις COM δεν επιτρέπονται πάντα μέσα σε hook.
         readonly AutoResetEvent work = new AutoResetEvent(false);
         volatile Job job;
-        class Job { public Func<Decider, Correction> Run; public Correction Result; public readonly ManualResetEvent Done = new ManualResetEvent(false); }
+        class Job { public Func<Decider, object> Run; public object Result; public readonly ManualResetEvent Done = new ManualResetEvent(false); }
 
         Token token = new Token();
         Token last;            // η προηγούμενη λέξη, αν την ακολούθησε ακριβώς ένα κενό
@@ -53,6 +60,12 @@ namespace GreeklishSwitch
         /// <summary>Η εφαρμογή στην οποία έγραψε τελευταία ο χρήστης.</summary>
         public volatile string LastApp = "";
         public event Action<string> Failed;
+        /// <summary>Απάντηση σε κάτι που ζήτησε ο χρήστης με τη συντόμευση.</summary>
+        public event Action<string> Notice;
+        /// <summary>Ο χρήστης μετατρέπει συχνά αυτή τη λέξη με το χέρι.</summary>
+        public event Action<Suggestion> Learned;
+        public event Action<Lang> Switched { add { corrector.Switched += value; } remove { corrector.Switched -= value; } }
+        readonly Learner learner = new Learner();
 
         public KeyboardHook(Settings settings)
         {
@@ -86,7 +99,7 @@ namespace GreeklishSwitch
 
         void Lookup(IDictionaryCheck dict)
         {
-            var decider = new Decider(dict, settings.FindRule);
+            var decider = new Decider(dict, settings.FindRule, () => settings.AddAccents);
             while (true)
             {
                 work.WaitOne();
@@ -98,13 +111,15 @@ namespace GreeklishSwitch
         }
 
         /// <summary>Τρέχει στο thread του λεξικού. Σταματά μετά από 100 ms, ώστε να μην κολλά ποτέ η πληκτρολόγηση.</summary>
-        Correction Ask(Func<Decider, Correction> run)
+        Correction Ask(Func<Decider, Correction> run) { return (Correction)Ask(run, 100); }
+
+        object Ask(Func<Decider, object> run, int ms)
         {
             bool reset = resetDecider;
             var j = new Job { Run = d => { if (reset) d.Reset(); return run(d); } };
             job = j;
             work.Set();
-            bool done = j.Done.WaitOne(100);
+            bool done = j.Done.WaitOne(ms);
             resetDecider = !done;
             return done ? j.Result : null;
         }
@@ -202,7 +217,7 @@ namespace GreeklishSwitch
             }
 
             bool ctrl = Native.IsDown(0x11), alt = Native.IsDown(0x12), win = Native.IsDown(0x5B) || Native.IsDown(0x5C);
-            if (ctrl && alt && !win && vk == VK_SPACE) return ConvertManually();
+            if (!win && settings.Shortcut.Matches(vk, ctrl, alt, Native.IsDown(0x10))) return ConvertManually();
             if (ctrl && alt) { token.Poisoned = true; undo = null; return false; }   // χαρακτήρες AltGr
             if (ctrl || alt || win) { Forget(); return false; }
 
@@ -319,14 +334,23 @@ namespace GreeklishSwitch
             Rewrite(c.Original.Length, c.Replacement, (ushort)vk, c.To, false);
             if (space)
                 undo = new Undo { Original = c.Original, Replacement = c.Replacement, Word = c.Word,
-                                  Back = LayoutMap.Other(c.To), Separator = (ushort)vk, FromRule = c.FromRule };
+                                  Back = c.From, Separator = (ushort)vk, FromRule = c.FromRule };
             return true;
         }
 
-        /// <summary>Ctrl+Alt+Space: γυρίζει την τελευταία λέξη στην άλλη γλώσσα, ή πίσω.</summary>
+        /// <summary>Η συντόμευση: γυρίζει την τελευταία λέξη στην άλλη γλώσσα, ή πίσω. Αν δεν υπάρχει, την επιλογή.</summary>
         bool ConvertManually()
         {
             undo = null;
+            if (token.Keys.Count == 0 && last == null)
+            {
+                IntPtr window = focus;
+                uint thread = focusThread;
+                string program = app;
+                Forget();
+                corrector.Run(() => ConvertSelection(window, thread, program));
+                return true;
+            }
             bool typing = token.Keys.Count > 0;
             Token t = typing ? token : last;
             if (t == null || t.Poisoned || !guard.IsSafe) return true;
@@ -334,11 +358,51 @@ namespace GreeklishSwitch
             if (c == null) return true;
 
             Rewrite(c.Original.Length + (typing ? 0 : 1), c.Replacement, (ushort)(typing ? 0 : VK_SPACE), c.To, true);
+            if (t.Turned) learner.TakenBack(new Correction { Original = c.Replacement, Replacement = c.Original, From = c.To, To = c.From });
+            else
+            {
+                Suggestion s = learner.Converted(c);
+                if (s != null && Learned != null) Learned(s);
+            }
             t.Lang = c.To;
             t.Shown = c.Replacement;
+            t.Turned = !t.Turned;
             resetDecider = true;
             return true;
         }
+
+        /// <summary>Τρέχει στο thread του Corrector, ενώ τα πλήκτρα του χρήστη κρατιούνται.</summary>
+        void ConvertSelection(IntPtr window, uint thread, string program)
+        {
+            Corrector.ReleaseModifiers();
+            guard.Request();
+            if (!guard.WaitForAnswer(3000)) { Tell("Η εφαρμογή δεν απάντησε. Δοκίμασε ξανά"); return; }
+            if (!guard.IsSafe) return;
+            if (program == "excel" && Native.ClassName(window) == "EXCEL7")
+            {
+                // Ολόκληρα κελιά μπορεί να έχουν τύπους, που θα χάνονταν.
+                Tell("Κάνε διπλό κλικ στο κελί και επίλεξε το κείμενο");
+                return;
+            }
+            string text = Selection.FromAutomation();
+            if (string.IsNullOrEmpty(text) && !(text == "" && CopyWholeLine.Contains(program)))
+            {
+                text = Selection.FromCopy(corrector.PressCopy);
+                if (CopyWholeLine.Contains(program) && text.EndsWith("\n")) text = "";
+            }
+            if (string.IsNullOrEmpty(text)) { Tell("Δεν υπάρχει επιλεγμένο κείμενο"); return; }
+            if (text.Length > Selection.MaxLength) { Tell("Το κείμενο είναι πολύ μεγάλο. Επίλεξε ένα μέρος του"); return; }
+            // Εικόνες, πίνακες και άλλα αντικείμενα θα χάνονταν.
+            foreach (char c in text)
+                if (c == '\uFFFC' || (char.IsControl(c) && "\r\n\v\t".IndexOf(c) < 0)) { Tell("Η επιλογή έχει και κάτι που δεν είναι κείμενο"); return; }
+
+            Lang to = Lang.En;
+            var result = (string)Ask(d => d.ConvertText(text, out to), 5000);
+            if (result == null) { Tell("Δεν βρέθηκε κάτι για μετατροπή"); return; }
+            corrector.Replace(result, to, window, thread, program == "notepad", program == "winword" || program == "outlook");
+        }
+
+        void Tell(string message) { if (Notice != null) Notice(message); }
 
         bool TryGetKey(int vk, out Key key)
         {

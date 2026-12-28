@@ -34,7 +34,7 @@ static class TypingTest
         foreach (int m in mods) Send(m, true);
         Thread.Sleep(delay);
     }
-    /// <summary>Οι χαρακτήρες είναι πλήκτρα διάταξης ΗΠΑ. '\b' Backspace, '\n' Enter, '\t' Tab, '^' Ctrl+Alt+Space.</summary>
+    /// <summary>Οι χαρακτήρες είναι πλήκτρα διάταξης ΗΠΑ. '\b' Backspace, '\n' Enter, '\t' Tab, '^' Ctrl+Alt+Space, '#' Ctrl+Shift+K.</summary>
     static void Keys(string s)
     {
         foreach (char c in s)
@@ -43,6 +43,7 @@ static class TypingTest
             else if (c == '\n') Press(13);
             else if (c == '\t') Press(9);
             else if (c == '^') { Press(0x20, 0xA2, 0xA4); Thread.Sleep(150); }
+            else if (c == '#') { Press(0x4B, 0xA2, 0xA0); Thread.Sleep(150); }
             else { short v = VkKeyScanEx(c, us); if ((v & 0x100) != 0) Press(v & 0xFF, 0xA0); else Press(v & 0xFF); }
         }
     }
@@ -76,6 +77,55 @@ static class TypingTest
         Console.WriteLine((ok ? "ok    " : "FAIL  ") + name + ": \"" + text + "\" " + now + (ok ? "" : "   expected \"" + expected + "\" " + endLang));
     }
 
+    /// <summary>Μετατρέπει ένα μέρος κειμένου που υπάρχει ήδη στο πεδίο. Το «|» στο κείμενο ορίζει την επιλογή.</summary>
+    static void Select(string name, string lang, string marked, string expected, string endLang, TextBox target = null)
+    {
+        target = target ?? box;
+        string[] p = marked.Split('|');
+        string clip = Clip();
+        Ui(() =>
+        {
+            form.ActiveControl = target == box ? secret : box;
+            return 0;
+        });
+        Thread.Sleep(60);
+        Press(0x23);
+        Ui(() =>
+        {
+            box.Text = secret.Text = "";
+            target.Text = string.Join("", p);
+            form.ActiveControl = target;
+            target.Select(p[0].Length, p.Length > 1 ? p[1].Length : 0);
+            InputLanguage.CurrentInputLanguage = InputLanguage.FromCulture(new System.Globalization.CultureInfo(lang));
+            return 0;
+        });
+        Thread.Sleep(150);
+        Keys("^");
+        Thread.Sleep(1200 + 12 * marked.Length);
+        string text = Ui(() => target.Text), now = Ui(() => InputLanguage.CurrentInputLanguage.Culture.Name);
+        bool ok = text == expected && now == endLang, same = Clip() == clip;
+        if (!ok || !same) failed++;
+        Console.WriteLine((ok ? "ok    " : "FAIL  ") + name + ": \"" + text + "\" " + now + (ok ? "" : "   expected \"" + expected + "\" " + endLang)
+                          + (same ? "" : "   FAIL the clipboard changed"));
+    }
+
+    static string Clip() { return Ui(() => Clipboard.ContainsText() ? Clipboard.GetText() : Clipboard.ContainsImage() ? "image" : Clipboard.ContainsFileDropList() ? "files" : ""); }
+
+    /// <summary>Με --options: το αντίγραφο που τρέχει πρέπει να έχει AddAccents και τη συντόμευση Ctrl+Shift+K.</summary>
+    static bool options;
+
+    static void RunOptions()
+    {
+        Case("accents", "el-GR", "eimai sto spiti ", "είμαι στο σπίτι ", "el-GR");
+        Case("accents, enter", "el-GR", "Kalhmera\n", "Καλημέρα|", "el-GR");
+        Case("accents, undo", "el-GR", "dromow \b", "δρομος ", "el-GR");
+        Case("accents, undone word is remembered", "el-GR", "dromow ", "δρομος ", "el-GR");
+        Case("accents, fast", "el-GR", "eimai sto grafeio kai perimenv ", "είμαι στο γραφείο και περιμένω ", "el-GR");
+        Case("accents, wrong language", "en-US", "kalhmera spiti ", "καλημέρα σπίτι ", "el-GR");
+        Case("own shortcut", "en-US", "kai #", "και ", "el-GR");
+        Case("old shortcut is free", "en-US", "kai ^", "kai ", "en-US");
+    }
+
     static void Run()
     {
         try
@@ -83,6 +133,7 @@ static class TypingTest
             Thread.Sleep(500);
             Ui(() => { form.Activate(); return SetForegroundWindow(handle); });
             Thread.Sleep(500);
+            if (options) { RunOptions(); form.BeginInvoke(new Action(form.Close)); return; }
             Case("en to el", "en-US", "kalhmera ", "καλημέρα ", "el-GR");
             Case("el to en", "el-GR", "hello world ", "hello world ", "en-US");
             Case("continues in new language", "en-US", "kalhmera se ;oloyw ", "καλημέρα σε όλους ", "el-GR");
@@ -98,6 +149,16 @@ static class TypingTest
             Case("manual, twice", "en-US", "kai ^^", "kai ", "en-US");
             Case("manual, no space yet", "en-US", "kai^ ", "και ", "el-GR");
             Case("manual result is kept", "en-US", "hello^ ", "ηελλο ", "el-GR");
+            Case("manual, turned back", "en-US", "kalhmera^^ ", "kalhmera ", "en-US");
+            Select("selected phrase", "en-US", "|kalhmera ti kaneiw|", "καλημέρα τι κανεις", "el-GR");
+            Select("selected part", "el-GR", "Λέω |ηελλο ςορλδ| συχνά", "Λέω hello world συχνά", "en-US");
+            Select("selected lines", "en-US", "|kalhmera\r\neimai edv|", "καλημέρα\r\nείμαι εδώ", "el-GR");
+            string many = "";
+            for (int i = 0; i < 40; i++) many += "kalhmera spiti ";
+            Select("selected long text", "en-US", "|" + many + "|", many.Replace("kalhmera", "καλημέρα").Replace("spiti", "σπίτι"), "el-GR");
+            Select("nothing selected", "en-US", "kalhmera", "kalhmera", "en-US");
+            Select("already right", "el-GR", "|καλημέρα σε όλους|", "καλημέρα σε όλους", "el-GR");
+            Select("selected in password field", "en-US", "|kalhmera|", "kalhmera", "en-US", secret);
             Case("url", "en-US", "www.spiti.gr/kalhmera ", "www.spiti.gr/kalhmera ", "en-US");
             Case("correct English", "en-US", "please send me the file ", "please send me the file ", "en-US");
             Case("correct Greek", "el-GR", "den j;erv ti na k;anv ", "δεν ξέρω τι να κάνω ", "el-GR");
@@ -111,8 +172,9 @@ static class TypingTest
     }
 
     [STAThread]
-    static int Main()
+    static int Main(string[] args)
     {
+        options = args.Length == 1 && args[0] == "--options";
         Console.OutputEncoding = Encoding.UTF8;
         us = LoadKeyboardLayout("00000409", 0x80);
         form = new Form { Text = "GreeklishSwitch typing test", Width = 700, Height = 260, TopMost = true, StartPosition = FormStartPosition.CenterScreen };
