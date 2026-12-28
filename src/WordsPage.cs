@@ -13,6 +13,9 @@ namespace GreeklishSwitch
         const string Unchanged = "(δεν αλλάζει)";
         const string FileTypes = "Λέξεις GreeklishSwitch (*.json)|*.json";
 
+        /// <summary>Η σειρά των δύο λιστών, με βάση τη γλώσσα στην οποία γράφτηκε η λέξη.</summary>
+        static readonly Lang[] Order = { Lang.En, Lang.El };
+
         readonly Settings settings;
         readonly Tabs tabs = new Tabs();
         readonly Dictionary<Lang, DataGridView> grids = new Dictionary<Lang, DataGridView>();
@@ -24,8 +27,7 @@ namespace GreeklishSwitch
         public WordsPage(Settings settings)
         {
             this.settings = settings;
-            tabs.Add("Ελληνικά → Αγγλικά", CreateGrid(Lang.El));
-            tabs.Add("Αγγλικά → Ελληνικά", CreateGrid(Lang.En));
+            foreach (Lang from in Order) tabs.Add(from == Lang.El ? "Ελληνικά → Αγγλικά" : "Αγγλικά → Ελληνικά", CreateGrid(from));
 
             var help = new Note
             {
@@ -136,7 +138,7 @@ namespace GreeklishSwitch
 
         void DeleteRows()
         {
-            DataGridView grid = grids[tabs.Selected == 0 ? Lang.El : Lang.En];
+            DataGridView grid = grids[Order[tabs.Selected]];
             grid.CancelEdit();
             var rows = new HashSet<DataGridViewRow>();
             foreach (DataGridViewCell c in grid.SelectedCells) rows.Add(c.OwningRow);
@@ -155,7 +157,7 @@ namespace GreeklishSwitch
                 if (r.IsNewRow || (Value(grid, r.Index, 0) == "" && Value(grid, r.Index, 1) == "")) continue;
                 string error = rules.Add(Value(grid, r.Index, 0), Value(grid, r.Index, 1));
                 if (error == null) continue;
-                tabs.Selected = from == Lang.El ? 0 : 1;
+                tabs.Selected = Array.IndexOf(Order, from);
                 grid.CurrentCell = r.Cells[0];
                 return error;
             }
