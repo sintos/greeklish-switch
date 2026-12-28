@@ -65,6 +65,7 @@ namespace GreeklishSwitch
         /// <summary>Ο χρήστης μετατρέπει συχνά αυτή τη λέξη με το χέρι.</summary>
         public event Action<Suggestion> Learned;
         public event Action<Lang> Switched { add { corrector.Switched += value; } remove { corrector.Switched -= value; } }
+        public event Action Accented { add { corrector.Accented += value; } remove { corrector.Accented -= value; } }
         readonly Learner learner = new Learner();
 
         public KeyboardHook(Settings settings)
@@ -267,12 +268,13 @@ namespace GreeklishSwitch
             if (!token.Poisoned) token.Keys.Add(key);
         }
 
-        void Rewrite(int delete, string text, ushort thenPress, Lang to, bool releaseModifiers)
+        void Rewrite(int delete, string text, ushort thenPress, Lang to, bool releaseModifiers, bool accentOnly = false)
         {
             corrector.Start(new Corrector.Fix
             {
                 Delete = delete, Text = text, ThenPress = thenPress, To = to, Focus = focus, Thread = focusThread,
-                Slow = app == "notepad", Suggests = Suggesting.Contains(app), ReleaseModifiers = releaseModifiers
+                Slow = app == "notepad", Suggests = Suggesting.Contains(app), ReleaseModifiers = releaseModifiers,
+                AccentOnly = accentOnly
             });
         }
 
@@ -331,7 +333,7 @@ namespace GreeklishSwitch
                 if (space) last = t;
                 return false;
             }
-            Rewrite(c.Original.Length, c.Replacement, (ushort)vk, c.To, false);
+            Rewrite(c.Original.Length, c.Replacement, (ushort)vk, c.To, false, c.From == c.To);
             if (space)
                 undo = new Undo { Original = c.Original, Replacement = c.Replacement, Word = c.Word,
                                   Back = c.From, Separator = (ushort)vk, FromRule = c.FromRule };

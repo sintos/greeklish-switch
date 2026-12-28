@@ -6,7 +6,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("GreeklishSwitch")]
-[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyVersion("1.3.2.0")]
 
 namespace GreeklishSwitch
 {
@@ -62,6 +62,7 @@ namespace GreeklishSwitch
                 hook.Failed += message => ui.Post(x => { balloonLearns = false; tray.ShowBalloonTip(5000, Title, message, ToolTipIcon.Warning); }, null);
                 hook.Notice += message => AtCaret(ui, caret => indicator.ShowText(message, 2500, caret));
                 hook.Switched += lang => { if (settings.ShowIndicator) AtCaret(ui, caret => indicator.ShowLanguage(lang, caret)); };
+                hook.Accented += () => { if (settings.ShowIndicator) AtCaret(ui, caret => indicator.ShowAccent(caret)); };
                 hook.Learned += s => ui.Post(x => Offer(s), null);
                 try { hook.Start(); }
                 catch (Exception e)

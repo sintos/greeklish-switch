@@ -54,7 +54,7 @@ namespace GreeklishSwitch
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
 
             accents = new CheckBox { AutoSize = true, Checked = settings.AddAccents, Text = "Προσθήκη τόνου και σε όσα γράφω ήδη στα ελληνικά" };
-            indicator = new CheckBox { AutoSize = true, Checked = settings.ShowIndicator, Text = "Μικρή ένδειξη στην οθόνη όταν αλλάζει η γλώσσα" };
+            indicator = new CheckBox { AutoSize = true, Checked = settings.ShowIndicator, Text = "Μικρή ένδειξη στην οθόνη όταν γίνεται διόρθωση" };
             shortcut.Value = settings.Shortcut;
             tabs.TabPages.Add(GeneralTab());
             tabs.TabPages.Add(AppsTab());
@@ -89,7 +89,7 @@ namespace GreeklishSwitch
             panel.Controls.Add(accents);
             panel.Controls.Add(Note("Π.χ. «σπιτι» → «σπίτι». Αν η λέξη τονίζεται με δύο τρόπους (πότε/ποτέ), μένει όπως την έγραψες."));
             panel.Controls.Add(indicator);
-            panel.Controls.Add(Note("Δείχνει για λίγο «ΕΛ» ή «EN» μετά από κάθε διόρθωση."));
+            panel.Controls.Add(Note("Δείχνει για λίγο «ΕΛ» ή «EN» όταν αλλάζει η γλώσσα και «ΤΟΝΟΣ» όταν διορθώνεται μόνο ο τόνος."));
             panel.Controls.Add(new Label { AutoSize = true, Text = "Συντόμευση για μετατροπή με το χέρι:", Margin = new Padding(3, 0, 3, 4) });
             panel.Controls.Add(row);
             panel.Controls.Add(Note("Κάνε κλικ στο πεδίο και πάτα τα πλήκτρα που θέλεις. Μετατρέπει την τελευταία λέξη, ή το κείμενο που έχεις επιλέξει."));

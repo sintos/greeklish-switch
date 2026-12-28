@@ -37,6 +37,8 @@ namespace GreeklishSwitch
 
         public void ShowLanguage(Lang lang, Rectangle caret) { ShowText(lang == Lang.El ? "ΕΛ" : "EN", 1800, caret); }
 
+        public void ShowAccent(Rectangle caret) { ShowText("ΤΟΝΟΣ", 1800, caret); }
+
         public void ShowText(string message, int ms, Rectangle caret)
         {
             text = message;

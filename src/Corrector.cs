@@ -17,7 +17,7 @@ namespace GreeklishSwitch
             public int Delete;
             public string Text;
             public ushort ThenPress;        // 0 για κανένα
-            public bool Suggests, Slow, ReleaseModifiers;
+            public bool Suggests, Slow, ReleaseModifiers, AccentOnly;
             public Lang To;
             public IntPtr Focus;
             public uint Thread;
@@ -42,6 +42,8 @@ namespace GreeklishSwitch
         Action before;
         /// <summary>Η γλώσσα του πληκτρολογίου άλλαξε από εμάς.</summary>
         public event Action<Lang> Switched;
+        /// <summary>Προστέθηκε μόνο ο τόνος, χωρίς αλλαγή γλώσσας.</summary>
+        public event Action Accented;
         bool busy, slow;   // slow: για την εφαρμογή της τελευταίας διόρθωσης
 
         public Corrector()
@@ -193,7 +195,8 @@ namespace GreeklishSwitch
                 // Ένα κάθε φορά: ένα πλήκτρο που ξαναστέλνεται μπορεί να ξεκινήσει άλλη διόρθωση.
                 replayed.Reset();
                 Send(key);
-                replayed.WaitOne(200);
+                // Αν ο υπολογιστής καθυστερεί, το επόμενο πλήκτρο δεν πρέπει να προλάβει μια διόρθωση που τώρα ξεκινά.
+                replayed.WaitOne(1500);
                 if ((key.ki.flags & KEYUP) == 0) Thread.Sleep(slow ? SlowReplayGapMs : ReplayGapMs);
             }
         }
@@ -232,6 +235,7 @@ namespace GreeklishSwitch
             if (f.ThenPress != 0 && !Press(Vk(f.ThenPress, false), Vk(f.ThenPress, true), window)) return;
             SwitchLanguage(f.Focus, f.Thread, f.To);   // μήπως η εφαρμογή γύρισε πίσω μόνη της
             if (known && was != f.To && Switched != null) Switched(f.To);
+            else if (f.AccentOnly && Accented != null) Accented();
         }
 
         /// <summary>
