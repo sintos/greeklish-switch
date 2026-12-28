@@ -1,6 +1,5 @@
 using System;
 using System.Drawing;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace GreeklishSwitch
@@ -36,15 +35,15 @@ namespace GreeklishSwitch
             }
         }
 
-        public void ShowLanguage(Lang lang) { ShowText(lang == Lang.El ? "ΕΛ" : "EN", 900); }
+        public void ShowLanguage(Lang lang, Rectangle caret) { ShowText(lang == Lang.El ? "ΕΛ" : "EN", 1800, caret); }
 
-        public void ShowText(string message, int ms)
+        public void ShowText(string message, int ms, Rectangle caret)
         {
             text = message;
             Size size = TextRenderer.MeasureText(text, Font);
             size.Width += 2 * Margins;
             size.Height += Margins;
-            Bounds = new Rectangle(Place(size), size);
+            Bounds = new Rectangle(Place(size, caret), size);
             Invalidate();
             if (!Visible) Show();
             timer.Stop();
@@ -58,30 +57,25 @@ namespace GreeklishSwitch
                                   TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
 
-        /// <summary>Κάτω από τον δρομέα, ή κάτω στη μέση του παραθύρου όταν η εφαρμογή δεν λέει πού είναι.</summary>
-        static Point Place(Size size)
+        /// <summary>Λίγο κάτω από εκεί όπου γράφει ο χρήστης, ή από πάνω αν δεν χωρά. Αλλιώς στη μέση του παραθύρου.</summary>
+        static Point Place(Size size, Rectangle caret)
         {
             IntPtr window = Native.GetForegroundWindow();
-            Rectangle screen = Screen.FromHandle(window).WorkingArea;
-            var info = new Native.GUITHREADINFO { size = Marshal.SizeOf(typeof(Native.GUITHREADINFO)) };
-            var p = new Native.POINT();
-            bool known = Native.GetGUIThreadInfo(0, ref info) && info.caret != IntPtr.Zero && info.caretRect.bottom > info.caretRect.top;
-            if (known)
+            Rectangle screen = caret.IsEmpty ? Screen.FromHandle(window).WorkingArea : Screen.FromRectangle(caret).WorkingArea;
+            Point p;
+            if (!caret.IsEmpty)
             {
-                p.x = info.caretRect.left;
-                p.y = info.caretRect.bottom;
-                known = Native.ClientToScreen(info.caret, ref p) && screen.Contains(p.x, p.y);
+                p = new Point(caret.Left, caret.Bottom + 6);
+                if (p.Y + size.Height > screen.Bottom) p.Y = caret.Top - size.Height - 6;
             }
-            if (known) p.y += 6;
             else
             {
                 Native.RECT r;
                 if (!Native.GetWindowRect(window, out r)) r = new Native.RECT { left = screen.Left, top = screen.Top, right = screen.Right, bottom = screen.Bottom };
-                p.x = (r.left + r.right - size.Width) / 2;
-                p.y = r.bottom - size.Height - 60;
+                p = new Point((r.left + r.right - size.Width) / 2, (r.top + r.bottom - size.Height) / 2);
             }
-            return new Point(Math.Max(screen.Left, Math.Min(p.x, screen.Right - size.Width)),
-                             Math.Max(screen.Top, Math.Min(p.y, screen.Bottom - size.Height)));
+            return new Point(Math.Max(screen.Left, Math.Min(p.X, screen.Right - size.Width)),
+                             Math.Max(screen.Top, Math.Min(p.Y, screen.Bottom - size.Height)));
         }
     }
 }

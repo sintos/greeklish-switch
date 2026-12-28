@@ -22,7 +22,7 @@ if ($Test) {
 
 if (Test-Path "$src\Program.cs") {
     & $csc /nologo /codepage:65001 /optimize+ /platform:x64 /target:winexe $define "/win32icon:$src\app.ico" "/win32manifest:$src\app.manifest" "/out:$out\GreeklishSwitch.exe" `
-        "/lib:$fw\WPF" /r:UIAutomationClient.dll /r:UIAutomationTypes.dll /r:WindowsBase.dll `
+        "/lib:$fw\WPF" /r:UIAutomationClient.dll /r:UIAutomationTypes.dll /r:WindowsBase.dll /r:Accessibility.dll `
         /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll "$src\*.cs"
     if ($LASTEXITCODE) { throw 'Build failed (if the app is running, exit it first)' }
     "Built $out\GreeklishSwitch.exe"

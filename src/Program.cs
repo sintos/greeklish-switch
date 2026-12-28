@@ -6,7 +6,7 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("GreeklishSwitch")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.3.1.0")]
 
 namespace GreeklishSwitch
 {
@@ -31,6 +31,17 @@ namespace GreeklishSwitch
         static Suggestion learned;
         static bool balloonLearns;
 
+        /// <summary>Βρίσκει τη θέση του δρομέα έξω από το thread του μενού και μετά δείχνει την ένδειξη.</summary>
+        static void AtCaret(System.Threading.SynchronizationContext ui, Action<Rectangle> show)
+        {
+            System.Threading.ThreadPool.QueueUserWorkItem(o =>
+            {
+                System.Threading.Thread.Sleep(80);   // η εφαρμογή χρειάζεται λίγο για να μετακινήσει τον δρομέα
+                Rectangle caret = Caret.Find();
+                ui.Post(x => show(caret), null);
+            });
+        }
+
         [STAThread]
         static void Main(string[] args)
         {
@@ -49,8 +60,8 @@ namespace GreeklishSwitch
                 IntPtr made = indicator.Handle;   // το παράθυρο δημιουργείται εδώ, στο thread του μενού
                 var ui = SynchronizationContext.Current;
                 hook.Failed += message => ui.Post(x => { balloonLearns = false; tray.ShowBalloonTip(5000, Title, message, ToolTipIcon.Warning); }, null);
-                hook.Notice += message => ui.Post(x => indicator.ShowText(message, 2500), null);
-                hook.Switched += lang => ui.Post(x => { if (settings.ShowIndicator) indicator.ShowLanguage(lang); }, null);
+                hook.Notice += message => AtCaret(ui, caret => indicator.ShowText(message, 2500, caret));
+                hook.Switched += lang => { if (settings.ShowIndicator) AtCaret(ui, caret => indicator.ShowLanguage(lang, caret)); };
                 hook.Learned += s => ui.Post(x => Offer(s), null);
                 try { hook.Start(); }
                 catch (Exception e)
