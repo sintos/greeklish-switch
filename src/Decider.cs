@@ -47,7 +47,13 @@ namespace GreeklishSwitch
         readonly Func<bool> addAccents;
 
         // Αμφίβολες λέξεις που περιμένουν την επόμενη για να ξεκαθαρίσουν.
-        readonly List<KeyValuePair<string, string>> pending = new List<KeyValuePair<string, string>>();
+        class Waiting
+        {
+            public string Text;       // όπως είναι στην οθόνη
+            public string Other;      // στην άλλη γλώσσα
+            public string Accented;   // με τον τόνο που θα πάρει αν αποδειχθεί ελληνική, αλλιώς ίδια με το Text
+        }
+        readonly List<Waiting> pending = new List<Waiting>();
         // True μόλις μια λέξη επιβεβαιώσει ότι η τρέχουσα διάταξη είναι η σωστή.
         bool established;
         Lang lang;
@@ -87,11 +93,11 @@ namespace GreeklishSwitch
 
             if (v == Verdict.Switch)
             {
-                pending.Add(new KeyValuePair<string, string>(current, replacement));
+                pending.Add(new Waiting { Text = current, Other = replacement });
                 result = new Correction
                 {
-                    Original = string.Join(" ", pending.Select(p => p.Key)),
-                    Replacement = string.Join(" ", pending.Select(p => p.Value)),
+                    Original = string.Join(" ", pending.Select(p => p.Text)),
+                    Replacement = string.Join(" ", pending.Select(p => p.Other)),
                     Word = Core(current) ?? current,
                     From = t.Lang,
                     To = LayoutMap.Other(t.Lang),
@@ -104,13 +110,18 @@ namespace GreeklishSwitch
             else if (v == Verdict.Ambiguous && !established)
             {
                 if (pending.Count == MaxPending) pending.Clear();
-                pending.Add(new KeyValuePair<string, string>(current, replacement));
+                pending.Add(Wait(t, current, replacement));
             }
             else
             {
-                pending.Clear();
                 if (v == Verdict.Keep) established = true;
-                if (v == Verdict.Keep || (v == Verdict.Ambiguous && sure)) result = Accent(t, current);
+                if (v == Verdict.Keep || (v == Verdict.Ambiguous && sure))
+                {
+                    // Η λέξη αυτή ξεκαθάρισε και τις αμφίβολες πριν από αυτήν: παίρνουν κι εκείνες τον τόνο τους.
+                    pending.Add(Wait(t, current, null));
+                    result = AccentPending(t.Lang);
+                }
+                pending.Clear();
             }
 
             // Μια νέα πρόταση μπορεί κάλλιστα να είναι στην άλλη γλώσσα.
@@ -119,14 +130,34 @@ namespace GreeklishSwitch
             return result;
         }
 
-        /// <summary>Προσθέτει τον τόνο σε ελληνική λέξη που γράφτηκε στα ελληνικά χωρίς αυτόν, αν το θέλει ο χρήστης.</summary>
-        Correction Accent(Token t, string current)
+        Waiting Wait(Token t, string current, string other)
         {
-            if (t.Lang != Lang.El || t.Uncertain || addAccents == null || !addAccents()) return null;
-            if (LayoutMap.StripAccents(current) != current) return null;
-            string accented = FixTarget(current, Lang.El);
-            if (accented == null || accented == current) return null;
-            return new Correction { Original = current, Replacement = accented, Word = Core(current), From = Lang.El, To = Lang.El };
+            return new Waiting { Text = current, Other = other, Accented = Accent(t, current) ?? current };
+        }
+
+        /// <summary>
+        /// Ο τόνος για ελληνική λέξη που γράφτηκε στα ελληνικά χωρίς αυτόν, αν το θέλει ο χρήστης. Αλλιώς null.
+        /// Μετά από κλικ, λίγα γράμματα μπορεί να είναι κομμάτι άλλης λέξης και μένουν ως έχουν.
+        /// </summary>
+        string Accent(Token t, string current)
+        {
+            if (t.Lang != Lang.El || addAccents == null || !addAccents()) return null;
+            if (t.Uncertain && LetterCount(current) < 4) return null;
+            return LayoutMap.StripAccents(current) != current ? null : FixTarget(current, Lang.El);
+        }
+
+        /// <summary>Οι λέξεις που περιμένουν, από την πρώτη που αλλάζει και μετά, ή null όταν δεν αλλάζει καμία.</summary>
+        Correction AccentPending(Lang l)
+        {
+            int first = pending.FindIndex(p => p.Accented != p.Text);
+            if (first < 0) return null;
+            var changed = pending.Skip(first).ToList();
+            return new Correction
+            {
+                Original = string.Join(" ", changed.Select(p => p.Text)),
+                Replacement = string.Join(" ", changed.Select(p => p.Accented)),
+                Word = Core(changed.Last(p => p.Accented != p.Text).Text), From = l, To = l
+            };
         }
 
         /// <summary>

@@ -34,7 +34,7 @@ static class TypingTest
         foreach (int m in mods) Send(m, true);
         Thread.Sleep(delay);
     }
-    /// <summary>Οι χαρακτήρες είναι πλήκτρα διάταξης ΗΠΑ. '\b' Backspace, '\n' Enter, '\t' Tab, '^' Ctrl+Alt+Space, '#' Ctrl+Shift+K, '%' Ctrl+Alt+T.</summary>
+    /// <summary>Οι χαρακτήρες είναι πλήκτρα διάταξης ΗΠΑ. '\b' Backspace, '\n' Enter, '\t' Tab, '^' Ctrl+Alt+Space, '#' Ctrl+Shift+K, '%' Ctrl+Alt+T, '@' End.</summary>
     static void Keys(string s)
     {
         foreach (char c in s)
@@ -42,6 +42,7 @@ static class TypingTest
             if (c == '\b') Press(8);
             else if (c == '\n') Press(13);
             else if (c == '\t') Press(9);
+            else if (c == '@') Press(0x23);
             else if (c == '^') { Press(0x20, 0xA2, 0xA4); Thread.Sleep(150); }
             else if (c == '%') { Press(0x54, 0xA2, 0xA4); Thread.Sleep(150); }
             else if (c == '#') { Press(0x4B, 0xA2, 0xA0); Thread.Sleep(150); }
@@ -142,6 +143,10 @@ static class TypingTest
         Case("accents, undone twice is remembered", "el-GR", "dromow ", "δρομος ", "el-GR");
         Case("accents, fast", "el-GR", "eimai sto grafeio kai perimenv ", "είμαι στο γραφείο και περιμένω ", "el-GR");
         Case("accents, wrong language", "en-US", "kalhmera spiti ", "καλημέρα σπίτι ", "el-GR");
+        Case("accents, after moving the caret", "el-GR", "kai @eimai spiti ", "και είμαι σπίτι ", "el-GR");
+        Case("accents, short after moving the caret", "el-GR", "kai @egv ", "και εγω ", "el-GR");
+        Case("accents, unclear first word", "el-GR", "mono spiti ", "μόνο σπίτι ", "el-GR");
+        Case("accents, unclear first word, undo", "el-GR", "mono sto \b", "μονο στο ", "el-GR");
         Case("own shortcut", "en-US", "kai #", "και ", "el-GR");
         Case("old shortcut is free", "en-US", "kai ^", "kai ", "en-US");
     }

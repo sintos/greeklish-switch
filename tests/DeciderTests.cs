@@ -280,6 +280,26 @@ namespace GreeklishSwitch
             Accents("o dromow einai kleistow. H polh einai megalh", "ο δρόμος είναι κλειστός. Η πόλη είναι μεγάλη");
             Accents("u;elv na p;av", "θέλω να πάω");
             Accents("pv pote alla ua doyme", "πω ποτε αλλα θα δούμε");
+            // Αμφίβολη πρώτη λέξη (mono, tote): παίρνει τον τόνο όταν η επόμενη δείξει ελληνικά
+            Accents("mono", "μονο");
+            Accents("mono spiti", "μόνο σπίτι");
+            Accents("tote mono sto", "τότε μόνο στο");
+            Accents("spiti. Mono ayto", "σπίτι. Μόνο αυτό");
+            Accents("spiti. mono, eimai", "σπίτι. μόνο, είμαι");
+            Accents("mono hello", "mono hello");
+            Accents("mono xyzkq spiti", "μονο χυζκ; σπίτι");
+            // Μετά από κλικ
+            accents = true;
+            Check("accents, after click", "είμαι σπίτι", Type("eimai spiti", Lang.El, true));
+            Check("accents, after click, ambiguous", "μόνο σπίτι", Type("mono spiti", Lang.El, true));
+            Check("accents, after click, short", "εγω είμαι", Type("egv eimai", Lang.El, true));
+            Check("accents, after click, excluded", "ειμαι σπίτι", Type("eimai spiti", Lang.El, true, "ειμαι", ""));
+            var waiting = new Decider(dict, (k, l) => null, () => true);
+            waiting.Commit(TokenOf("mono", Lang.El));
+            Check("accents, word to exclude", "μονο", waiting.Commit(TokenOf("sto", Lang.El)).Word);
+            accents = false;
+            Check("accents off, ambiguous", "μονο σπιτι", Type("mono spiti", Lang.El, false));
+            Check("accents off, after click", "ειμαι σπιτι", Type("eimai spiti", Lang.El, true));
             Check("accents off", "ειμαι σπιτι", Type("eimai spiti", Lang.El, false));
 
             // Λέξεις που μαθαίνει
