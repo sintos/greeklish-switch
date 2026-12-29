@@ -14,7 +14,7 @@ New-Item -ItemType Directory -Force $out | Out-Null
 
 if ($Test) {
     $exe = Join-Path $out 'DeciderTests.exe'
-    & $csc /nologo /codepage:65001 /optimize+ /platform:x64 "/out:$exe" "$PSScriptRoot\tests\DeciderTests.cs" "$src\LayoutMap.cs" "$src\SpellChecker.cs" "$src\CommonWords.cs" "$src\Decider.cs" "$src\Settings.cs" "$src\Options.cs" "$src\Shortcut.cs" "$src\Learner.cs" /r:System.Web.Extensions.dll
+    & $csc /nologo /codepage:65001 /optimize+ /platform:x64 "/out:$exe" "$PSScriptRoot\tests\DeciderTests.cs" "$src\LayoutMap.cs" "$src\SpellChecker.cs" "$src\CommonWords.cs" "$src\Decider.cs" "$src\AccentContext.cs" "$src\Settings.cs" "$src\Options.cs" "$src\Shortcut.cs" "$src\Learner.cs" /r:System.Web.Extensions.dll
     if ($LASTEXITCODE) { throw 'Test build failed' }
     & $exe
     if ($LASTEXITCODE) { throw 'Tests failed' }

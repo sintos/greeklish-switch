@@ -53,6 +53,7 @@ namespace GreeklishSwitch
         Token last;            // η προηγούμενη λέξη, αν την ακολούθησε ακριβώς ένα κενό
         Undo undo;
         bool caps, resetDecider;
+        bool waited;   // το πλήκτρο που τελειώνει τη λέξη έχει ήδη περιμένει μία φορά την απάντηση για κωδικό
         int lastKeyTime, renewTime, letterTime;
         IntPtr focus;
         uint focusThread;
@@ -328,20 +329,24 @@ namespace GreeklishSwitch
             // Έφυγε ένας χαρακτήρας από την οθόνη. Αν τα πλήκτρα μας δεν συμφωνούν, σταματάμε να ακολουθούμε τη λέξη.
             string after = token.Shown == null ? token.Text : null;
             if (before == null || after == null || after.Length != before.Length - 1) token.Poisoned = true;
-            else if (keys.Count == 0) token = new Token { Uncertain = token.Uncertain };
+            else if (keys.Count == 0) token = new Token { Uncertain = token.Uncertain, Start = token.Start };
             return false;
         }
 
         bool EndWord(int vk, bool replay)
         {
             // Είναι πεδίο κωδικού; Αν τα Windows δεν απάντησαν ακόμη, περιμένει το πλήκτρο, όχι το hook.
-            if (!replay && token.Keys.Count > 0 && !token.Poisoned && !guard.WaitForAnswer(20))
+            // Και για πλήκτρα που ξαναστέλνονται μετά από διόρθωση: έρχονται τόσο γρήγορα που δεν υπάρχει ακόμη απάντηση.
+            bool again = replay && waited;
+            waited = false;
+            if (!again && token.Keys.Count > 0 && !token.Poisoned && !guard.WaitForAnswer(replay ? 0 : 20))
             {
+                waited = true;
                 corrector.Postpone((ushort)vk, () => guard.WaitForAnswer(1000));
                 return true;
             }
             Token t = token;
-            token = new Token();
+            token = new Token { Start = vk == VK_RETURN };
             bool space = vk == VK_SPACE;
             last = null;
 
@@ -354,7 +359,7 @@ namespace GreeklishSwitch
                 return false;
             }
 
-            Correction c = Ask(d => d.Commit(t));
+            Correction c = Ask(d => d.Commit(t, !space));
             if (!space) resetDecider = true;
             if (c == null)
             {

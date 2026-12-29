@@ -111,6 +111,42 @@ namespace GreeklishSwitch
             accents = false;
         }
 
+        /// <summary>
+        /// Σωστό κείμενο, γραμμένο χωρίς τόνους: στις λέξεις με δύο τόνους επιτρέπεται ο σωστός ή κανένας, ποτέ ο λάθος.
+        /// Το «|» είναι Enter. Επιστρέφει πόσες από αυτές τονίστηκαν.
+        /// </summary>
+        static void Prose(string text, ref int right, ref int open)
+        {
+            var d = new Decider(dict, (k, l) => null, () => true);
+            var want = new List<string>(); var got = new List<string>();
+            bool start = true;
+            foreach (string part in text.Split(' '))
+            {
+                bool enter = part.EndsWith("|");
+                string word = enter ? part.Substring(0, part.Length - 1) : part;
+                var t = new Token(LayoutMap.KeysOf(LayoutMap.StripAccents(word), Lang.El)) { Lang = Lang.El, Start = start };
+                want.Add(word); got.Add(t.Text);
+                var fix = d.Commit(t, enter);
+                if (fix != null)
+                {
+                    string[] now = fix.Replacement.Split(' ');
+                    int at = got.Count - now.Length;
+                    Check("prose, on screen: " + text, fix.Original, string.Join(" ", got.GetRange(at, now.Length)));
+                    for (int i = 0; i < now.Length; i++) got[at + i] = now[i];
+                }
+                if (enter) d.Reset();
+                start = enter;
+            }
+            for (int i = 0; i < want.Count; i++)
+            {
+                string plain = LayoutMap.StripAccents(want[i]), core = Decider.Core(plain);
+                if (core == null || !AccentContext.IsKnown(core.ToLowerInvariant())) continue;
+                if (got[i] == plain && want[i] != plain) { open++; continue; }
+                Check("prose, " + want[i] + " in: " + text, want[i], got[i]);
+                right++;
+            }
+        }
+
         [DllImport("user32.dll")] static extern IntPtr LoadKeyboardLayout(string id, uint flags);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         static extern int ToUnicodeEx(uint vk, uint scan, byte[] state, StringBuilder buf, int size, uint flags, IntPtr hkl);
@@ -165,7 +201,7 @@ namespace GreeklishSwitch
             En("den jerv", "δεν ξέρω");
             En("me lene", "με λένε");
             En("pote", "ποτε");
-            En("ti kaneiwq", "τι κανεις;");   // κάνεις / κανείς
+            En("ti kaneiwq", "τι κανεις;");   // γράφτηκε ήδη στα ελληνικά, με κλειστούς τους τόνους
             Each("spiti, dromow", "σπίτι, δρόμος");
             En("(kalhmera)", "(καλημέρα)");
             En("thn", "την");
@@ -265,7 +301,7 @@ namespace GreeklishSwitch
             Selected("΅ηατ ισ τηισ?", "What is this?", Lang.En);
             Selected("ΐτη τηε οφφιψε", "With the office", Lang.En);
             Selected("steile moy to office sto info@example.com", "στείλε μου το office στο info@example.com", Lang.El);
-            Selected("Kalhmera\r\n\r\n  ti  kaneiw\tkala", "Καλημέρα\r\n\r\n  τι  κανεις\tκαλά", Lang.El);
+            Selected("Kalhmera\r\n\r\n  ti  kaneiw\tkala", "Καλημέρα\r\n\r\n  τι  κάνεις\tκαλά", Lang.El);
             Selected("KALHMERA KAI KALO MHNA", "ΚΑΛΗΜΕΡΑ ΚΑΙ ΚΑΛΟ ΜΗΝΑ", Lang.El);
             Selected("θέλω το σπίτι ηερε", "θέλω το σπίτι here", Lang.En);
             Selected("kai me to", "και με το", Lang.El);
@@ -275,11 +311,11 @@ namespace GreeklishSwitch
 
             // Τόνοι σε κείμενο γραμμένο ήδη στα ελληνικά
             Accents("eimai sto spiti kai perimenv", "είμαι στο σπίτι και περιμένω");
-            Accents("Kalhmera, ti kaneiw", "Καλημέρα, τι κανεις");
+            Accents("Kalhmera, ti kaneiw", "Καλημέρα, τι κάνεις");
             Accents("me lene Maria kai menv sthn Auhna", "με λένε Μαρία και μένω στην Αθήνα");
             Accents("o dromow einai kleistow. H polh einai megalh", "ο δρόμος είναι κλειστός. Η πόλη είναι μεγάλη");
             Accents("u;elv na p;av", "θέλω να πάω");
-            Accents("pv pote alla ua doyme", "πω ποτε αλλα θα δούμε");
+            Accents("pv pote alla ua doyme", "πω ποτε αλλά θα δούμε");
             // Αμφίβολη πρώτη λέξη (mono, tote): παίρνει τον τόνο όταν η επόμενη δείξει ελληνικά
             Accents("mono", "μονο");
             Accents("mono spiti", "μόνο σπίτι");
@@ -301,6 +337,41 @@ namespace GreeklishSwitch
             Check("accents off, ambiguous", "μονο σπιτι", Type("mono spiti", Lang.El, false));
             Check("accents off, after click", "ειμαι σπιτι", Type("eimai spiti", Lang.El, true));
             Check("accents off", "ειμαι σπιτι", Type("eimai spiti", Lang.El, false));
+
+            // Τόνος από τις γύρω λέξεις
+            Accents("ta alla paidia", "τα άλλα παιδιά");
+            Accents("uelv alla den mporv", "θέλω αλλά δεν μπορώ");
+            Accents("kalo, alla akribo", "καλό, αλλά ακριβό");
+            Accents("den kapnizv pote.", "δεν καπνίζω ποτέ.");
+            Accents("den jerv pote hrue", "δεν ξέρω ποτε ήρθε");
+            Accents("apo poy eisai", "από πού είσαι");
+            Accents("mia fora", "μια φορά");
+            Accents("spiti. Pvw eisai", "σπίτι. Πώς είσαι");
+            Accents("leei pvw eisai kala", "λέει πως είσαι καλά");
+            Accents("ayto to poso", "αυτό το ποσό");
+            Accents("poso kanei", "πόσο κάνει");
+            En("alla den", "αλλά δεν");
+            accents = true; En("uelv alla den", "θέλω αλλά δεν"); accents = false;
+            Selected("ta alla den", "τα άλλα δεν", Lang.El);
+            Selected("spiti\r\nalla den", "σπίτι\r\nαλλά δεν", Lang.El);
+            int right = 0, unsure = 0;
+            foreach (string s in new[] {
+                "Τα άλλα παιδιά ήρθαν, αλλά εγώ έμεινα σπίτι.", "Θέλω να έρθω αλλά δεν μπορώ.", "Έχω πολλά αλλά δεν φτάνουν.", "Τι άλλα νέα;",
+                "Είναι μικρό αλλά και ωραίο.", "Πήρα ψωμί και άλλα πράγματα.", "Μερικά άλλα θα τα δούμε αύριο.", "Θέλω δύο αλλά έχει ένα.",
+                "Άλλα λέει και άλλα κάνει.", "Κι άλλα τέτοια.", "Αλλά δεν πειράζει.", "Λίγα αλλά καλά.", "Πες μου κάτι άλλο, αλλά γρήγορα.",
+                "Πότε θα έρθεις;", "Δεν ξέρω πότε θα έρθει.", "Δεν έχω πάει ποτέ εκεί.", "Δεν αποφάσισα πότε θα φύγω.", "Δεν θέλω ποτέ να σε χάσω.",
+                "Δεν είπε πότε έρχεται.", "Ποτέ δεν το είδα.", "Αν ποτέ έρθεις, πάρε με.", "Μέχρι πότε θα περιμένω;", "Καλύτερα από ποτέ.", "Από πότε;",
+                "Δεν μας είπαν ακόμη πότε ανοίγει.", "Μην το ξεχάσεις ποτέ.", "Ποτέ ξανά.", "Πότε να σε πάρω;", "Δεν κάνει ποτέ λάθος.", "Πιο πολύ από ποτέ|",
+                "Δεν λέει ποτέ ψέματα.", "Ήρθες ποτέ εδώ;", "Κάθε πότε πας;", "Δεν ήρθε ποτέ|", "Δεν θυμάμαι πότε|", "Πότε πότε έρχεται.",
+                "Τι κάνεις σήμερα;", "Δεν ήρθε κανείς.", "Κανείς δεν μίλησε.", "Αν κανείς θέλει, ας έρθει.", "Τι θα κάνεις αύριο;", "Δεν ξέρω αν κάνεις λάθος.",
+                "Λέει ότι κανείς δεν πήγε.", "Θέλω να μου κάνεις μια χάρη.", "Ήταν κανείς εκεί;", "Δεν είναι κανείς εδώ.", "Όταν κάνεις διάλειμμα, πάρε με.", "Δεν πειράζει που κάνεις θόρυβο.",
+                "Πόσο κάνει;", "Το ποσό είναι μεγάλο.", "Πλήρωσα το ποσό των εκατό ευρώ.", "Πόσο καιρό λείπεις;", "Δεν ξέρω πόσο κοστίζει.", "Το συνολικό ποσό.",
+                "Ξέρεις το πόσο πολύ σε αγαπώ.", "Μεγάλο ποσό για μένα.", "Πόσο μάλλον τώρα.",
+                "Μία φορά την εβδομάδα.", "Την επόμενη φορά θα έρθω.", "Πήρε φόρα και πήδηξε.", "Κάθε φορά τα ίδια.", "Αυτή τη φορά όχι.",
+                "Πώς είσαι;", "Λέει πως είσαι καλός.", "Νομίζω πως θα βρέξει.", "Πού πας;", "Το σπίτι που είναι στη γωνία.", "Ο φίλος που πάει μαζί.", "Από πού είσαι;",
+                "Ξέρω πως μπορεί.", "Το σπίτι. Πού θα πάμε;", "Αυτό που να πω.", "Καλά|", "Πού είναι το γραφείο;|", "Η μέρα που θα φύγω.", "Ο λόγος που σε πήρα.",
+                "Πρέπει να πας από εκεί που είναι ανοιχτά." }) Prose(s, ref right, ref unsure);
+            Console.WriteLine("prose: " + right + " right, " + unsure + " left without accent");
 
             // Λέξεις που μαθαίνει
             var learner = new Learner();

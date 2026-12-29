@@ -43,6 +43,7 @@ namespace GreeklishSwitch
         readonly Queue<Native.INPUT> held = new Queue<Native.INPUT>();
         readonly AutoResetEvent wake = new AutoResetEvent(false), replayed = new AutoResetEvent(false);
         Fix next;
+        Native.INPUT? postponed;   // πλήκτρο που περιμένει, πριν από όσα έχουν ήδη κρατηθεί
         Action before;
         /// <summary>Η γλώσσα του πληκτρολογίου άλλαξε από εμάς.</summary>
         public event Action<Lang> Switched;
@@ -92,7 +93,7 @@ namespace GreeklishSwitch
                 i.ki.vk = vk;
                 i.ki.scan = (ushort)Native.MapVirtualKey(vk, 0);
                 i.ki.extra = ReplayMagic;
-                held.Enqueue(i);
+                postponed = i;
                 before = wait;
                 busy = true;
             }
@@ -191,8 +192,9 @@ namespace GreeklishSwitch
                     next = null;
                     if (fix == null)
                     {
-                        if (held.Count == 0) { busy = false; return; }
-                        key = held.Dequeue();
+                        if (postponed != null) { key = postponed.Value; postponed = null; }
+                        else if (held.Count == 0) { busy = false; return; }
+                        else key = held.Dequeue();
                     }
                 }
                 if (fix != null) { Apply(fix); continue; }

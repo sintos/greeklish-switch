@@ -147,6 +147,12 @@ static class TypingTest
         Case("accents, short after moving the caret", "el-GR", "kai @egv ", "και εγω ", "el-GR");
         Case("accents, unclear first word", "el-GR", "mono spiti ", "μόνο σπίτι ", "el-GR");
         Case("accents, unclear first word, undo", "el-GR", "mono sto \b", "μονο στο ", "el-GR");
+        Case("accents, word before", "el-GR", "ta alla ", "τα άλλα ", "el-GR");
+        Case("accents, word after", "el-GR", "uelv alla den ", "θέλω αλλά δεν ", "el-GR");
+        Case("accents, word after, undo", "el-GR", "uelv alla den \b", "θέλω αλλα δεν ", "el-GR");
+        Case("accents, end of line", "el-GR", "den pav pote\nPvw eisai ", "δεν πάω ποτέ|Πώς είσαι ", "el-GR");
+        Case("accents, word after, converted", "en-US", "alla den ", "αλλά δεν ", "el-GR");
+        Case("accents, not sure", "el-GR", "den jerv pote hrue ", "δεν ξέρω ποτε ήρθε ", "el-GR");
         Case("own shortcut", "en-US", "kai #", "και ", "el-GR");
         Case("old shortcut is free", "en-US", "kai ^", "kai ", "en-US");
     }
@@ -185,7 +191,7 @@ static class TypingTest
             Case("manual, no space yet", "en-US", "kai^ ", "και ", "el-GR");
             Case("manual result is kept", "en-US", "hello^ ", "ηελλο ", "el-GR");
             Case("manual, turned back", "en-US", "kalhmera^^ ", "kalhmera ", "en-US");
-            Select("selected phrase", "en-US", "|kalhmera ti kaneiw|", "καλημέρα τι κανεις", "el-GR");
+            Select("selected phrase", "en-US", "|kalhmera ti kaneiw|", "καλημέρα τι κάνεις", "el-GR");
             Select("selected part", "el-GR", "Λέω |ηελλο ςορλδ| συχνά", "Λέω hello world συχνά", "en-US");
             Select("selected lines", "en-US", "|kalhmera\r\neimai edv|", "καλημέρα\r\nείμαι εδώ", "el-GR");
             string many = "";

@@ -13,6 +13,8 @@ namespace GreeklishSwitch
         public Lang Lang;
         /// <summary>Γράφτηκε αμέσως μετά από κλικ ή μετακίνηση του δρομέα, άρα μπορεί να είναι μέρος άλλης λέξης.</summary>
         public bool Uncertain;
+        /// <summary>Γράφτηκε αμέσως μετά από Enter, άρα ξεκινά πρόταση.</summary>
+        public bool Start;
         /// <summary>Δεν ξέρουμε πια ακριβώς τι υπάρχει στην οθόνη: δεν την αγγίζουμε ποτέ.</summary>
         public bool Poisoned;
         /// <summary>Το κείμενο στην οθόνη, όταν μια χειροκίνητη μετατροπή το έκανε να διαφέρει από τα πλήκτρα.</summary>
@@ -52,8 +54,13 @@ namespace GreeklishSwitch
             public string Text;       // όπως είναι στην οθόνη
             public string Other;      // στην άλλη γλώσσα
             public string Accented;   // με τον τόνο που θα πάρει αν αποδειχθεί ελληνική, αλλιώς ίδια με το Text
+            public bool Fixed;        // δεν παίρνει τόνο από τις γύρω λέξεις
         }
         readonly List<Waiting> pending = new List<Waiting>();
+        // Οι λέξεις της πρότασης όπως είναι στην οθόνη. Οι τελευταίες είναι όσες περιμένουν.
+        readonly List<string> sentence = new List<string>();
+        const int MaxSentence = 12;
+        bool begins;   // η πρώτη από αυτές ξεκινά την πρόταση
         // True μόλις μια λέξη επιβεβαιώσει ότι η τρέχουσα διάταξη είναι η σωστή.
         bool established;
         Lang lang;
@@ -65,8 +72,7 @@ namespace GreeklishSwitch
             this.findRule = findRule;
         }
 
-        public void Reset() { pending.Clear(); established = false; }
-        public void ClearPending() { pending.Clear(); }
+        public void Reset() { pending.Clear(); sentence.Clear(); begins = false; established = false; }
 
         public static string Core(string text)
         {
@@ -80,20 +86,29 @@ namespace GreeklishSwitch
             return core;
         }
 
-        /// <summary>Καλείται όταν τελειώσει μια λέξη. Επιστρέφει null όταν δεν πρέπει να αλλάξει τίποτα.</summary>
-        public Correction Commit(Token t)
+        /// <summary>
+        /// Καλείται όταν τελειώσει μια λέξη. Επιστρέφει null όταν δεν πρέπει να αλλάξει τίποτα.
+        /// ends: τελείωσε με Enter ή Tab, οπότε δεν ακολουθεί άλλη λέξη.
+        /// </summary>
+        public Correction Commit(Token t, bool ends = false)
         {
             if (t.Lang != lang) { Reset(); lang = t.Lang; }
+            if (t.Start && sentence.Count == 0) begins = true;
 
             string current = t.Text, replacement;
             bool fromRule;
             bool sure = established;
             Verdict v = Judge(t, current, out replacement, out fromRule);
             Correction result = null;
+            Waiting open = null;   // λέξη με δύο τόνους, που ίσως ξεκαθαρίσει με την επόμενη
+            sentence.Add(current ?? "");
 
             if (v == Verdict.Switch)
             {
-                pending.Add(new Waiting { Text = current, Other = replacement });
+                pending.Add(new Waiting { Text = current, Other = replacement, Fixed = fromRule });
+                // Λέξεις που ήταν ήδη στη σωστή γλώσσα και περίμεναν μόνο τόνο δεν ξαναγράφονται.
+                while (pending[0].Other == pending[0].Text) pending.RemoveAt(0);
+                if (t.Lang == Lang.En) InContext(pending, p => p.Other, (p, s) => p.Other = s, ends);
                 result = new Correction
                 {
                     Original = string.Join(" ", pending.Select(p => p.Text)),
@@ -103,6 +118,9 @@ namespace GreeklishSwitch
                     To = LayoutMap.Other(t.Lang),
                     FromRule = fromRule
                 };
+                Shown(pending.Select(p => p.Other));
+                if (t.Lang == Lang.En) open = pending[pending.Count - 1];
+                if (open != null) open = new Waiting { Text = open.Other, Other = open.Other, Accented = open.Other, Fixed = open.Fixed };
                 pending.Clear();
                 lang = result.To;
                 established = true;
@@ -119,20 +137,57 @@ namespace GreeklishSwitch
                 {
                     // Η λέξη αυτή ξεκαθάρισε και τις αμφίβολες πριν από αυτήν: παίρνουν κι εκείνες τον τόνο τους.
                     pending.Add(Wait(t, current, null));
+                    if (t.Lang == Lang.El) InContext(pending, p => p.Accented, (p, s) => p.Accented = s, ends);
                     result = AccentPending(t.Lang);
+                    Shown(pending.Select(p => p.Accented));
+                    open = pending[pending.Count - 1];
+                    open = new Waiting { Text = open.Accented, Other = open.Accented, Accented = open.Accented, Fixed = open.Fixed };
                 }
                 pending.Clear();
             }
+            // Με στίξη στο τέλος, η επόμενη λέξη δεν λέει κάτι για αυτήν.
+            if (open != null && !open.Fixed && AccentContext.IsKnown(open.Text.ToLowerInvariant())) pending.Add(open);
 
             // Μια νέα πρόταση μπορεί κάλλιστα να είναι στην άλλη γλώσσα.
             if (current != null && current.Length > 0 && ".!?".IndexOf(current[current.Length - 1]) >= 0)
+            {
                 established = false;
+                sentence.Clear();
+                begins = true;
+            }
+            else if (sentence.Count > MaxSentence) { sentence.RemoveAt(0); begins = false; }
             return result;
+        }
+
+        /// <summary>Βάζει τόνο από τις γύρω λέξεις σε όσες περιμένουν, που είναι οι τελευταίες της πρότασης.</summary>
+        void InContext(List<Waiting> waiting, Func<Waiting, string> get, Action<Waiting, string> set, bool ends)
+        {
+            int first = sentence.Count - waiting.Count;
+            var words = sentence.Take(first).Concat(waiting.Select(get)).ToList();
+            for (int i = 0; i < waiting.Count; i++)
+            {
+                if (waiting[i].Fixed) continue;
+                words[first + i] = AccentContext.Apply(words, first + i, begins, ends);
+                set(waiting[i], words[first + i]);
+            }
+        }
+
+        /// <summary>Οι τελευταίες λέξεις της πρότασης άλλαξαν στην οθόνη.</summary>
+        void Shown(IEnumerable<string> last)
+        {
+            var words = last.ToList();
+            sentence.RemoveRange(sentence.Count - words.Count, words.Count);
+            sentence.AddRange(words);
         }
 
         Waiting Wait(Token t, string current, string other)
         {
-            return new Waiting { Text = current, Other = other, Accented = Accent(t, current) ?? current };
+            return new Waiting { Text = current, Other = other, Accented = Accent(t, current) ?? current, Fixed = !MayAccent(t, current) };
+        }
+
+        bool MayAccent(Token t, string current)
+        {
+            return t.Lang == Lang.El && addAccents != null && addAccents() && !(t.Uncertain && LetterCount(current) < 4);
         }
 
         /// <summary>
@@ -141,8 +196,7 @@ namespace GreeklishSwitch
         /// </summary>
         string Accent(Token t, string current)
         {
-            if (t.Lang != Lang.El || addAccents == null || !addAccents()) return null;
-            if (t.Uncertain && LetterCount(current) < 4) return null;
+            if (!MayAccent(t, current)) return null;
             return LayoutMap.StripAccents(current) != current ? null : FixTarget(current, Lang.El);
         }
 
@@ -213,14 +267,27 @@ namespace GreeklishSwitch
             // Οι αμφίβολες λέξεις ακολουθούν την προηγούμενη βέβαιη, ή την επόμενη αν δεν υπάρχει.
             int first = verdicts.FindIndex(v => v == Verdict.Keep || v == Verdict.Switch);
             Verdict near = first < 0 ? Verdict.Switch : verdicts[first];
-            var sb = new System.Text.StringBuilder(text.Length);
+            var changed = new List<int>();
             for (int i = 0; i < parts.Count; i++)
             {
                 if (verdicts[i] == Verdict.Keep || verdicts[i] == Verdict.Switch) near = verdicts[i];
                 Verdict v = verdicts[i] == Verdict.Ambiguous ? near : verdicts[i];
-                sb.Append(v == Verdict.Switch ? made[i] : parts[i]);
+                if (v == Verdict.Switch) { parts[i] = made[i]; changed.Add(i); }
             }
-            string result = sb.ToString();
+            if (to == Lang.El)
+            {
+                // Τόνοι από τις γύρω λέξεις. Μια αλλαγή γραμμής χωρίζει προτάσεις.
+                var words = new List<string>();
+                var place = new Dictionary<int, int>();
+                for (int i = 0; i < parts.Count; i++)
+                {
+                    if (!string.IsNullOrWhiteSpace(parts[i])) { place[i] = words.Count; words.Add(parts[i]); }
+                    else if (parts[i] == "\n" || parts[i] == "\r") words.Add(null);
+                }
+                foreach (int i in changed)
+                    if (place.ContainsKey(i)) parts[i] = words[place[i]] = AccentContext.Apply(words, place[i], false, true);
+            }
+            string result = string.Concat(parts);
             return result == text ? null : result;
         }
 
