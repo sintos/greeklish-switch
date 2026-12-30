@@ -23,7 +23,7 @@ namespace GreeklishSwitch
             // κανόνες: κείμενο, αποτέλεσμα, κείμενο, αποτέλεσμα...
             var own = new WordRules(lang);
             for (int i = 0; i < rules.Length; i += 2) Check("rule " + rules[i], null, own.Add(rules[i], rules[i + 1]));
-            var d = new Decider(dict, (k, l) => l == own.From ? own.Find(k) : null, () => accents);
+            var d = new Decider(dict, (k, l) => l == own.From ? own.Find(k) : null, () => accents, () => capitals);
             var screen = new StringBuilder();
             foreach (string word in keys.Split(' '))
             {
@@ -103,7 +103,14 @@ namespace GreeklishSwitch
             if (expected != null) Check("[selected, language] " + text, "" + expectedTo, "" + to);
         }
 
-        static bool accents;
+        static bool accents, capitals;
+        static void Capitals(string keys, string expected, params string[] rules)
+        {
+            capitals = true;
+            Check("[capitals] " + keys, expected, Type(keys, Lang.El, false, rules));
+            capitals = false;
+        }
+
         static void Accents(string keys, string expected)
         {
             accents = true;
@@ -394,6 +401,24 @@ namespace GreeklishSwitch
             Cycle("ξζξζ", null);
             Cycle("και", null);
             Check("cycle, English word", null, Shown(d.NextAccent(TokenOf("hello", Lang.En))));
+
+            // Κεφαλαία χωρίς τόνο
+            Capitals("KALHM;ERA SE ;OLOYS", "ΚΑΛΗΜΕΡΑ ΣΕ ΟΛΟΥΣ");
+            Capitals("(;ELA), ;OXI! ;ATOMA-;ORIA ;O,TI", "(ΕΛΑ), ΟΧΙ! ΑΤΟΜΑ-ΟΡΙΑ Ο,ΤΙ");
+            Capitals("NAI ;H ;OXI ;H/KAI ;A", "ΝΑΙ Ή ΟΧΙ Ή/ΚΑΙ Ά");
+            Capitals("ROL;OI TS;AI M;AIOS ;AYLOS", "ΡΟΛΟΪ ΤΣΑΪ ΜΑΪΟΣ ΑΫΛΟΣ");
+            Capitals("E;INAI ;EINAI TO;YS A;YRIO", "ΕΙΝΑΙ ΕΙΝΑΙ ΤΟΥΣ ΑΥΡΙΟ");
+            Capitals("DR;OMOw TOYw", "ΔΡΟΜΟΣ ΤΟΥς");
+            Capitals("PRO:IST;AMENOS MA:IOY", "ΠΡΟΪΣΤΑΜΕΝΟΣ ΜΑΪΟΥ");
+            Capitals("kalhm;era ;Anna ;Ela sp;iti k;AN", "καλημέρα Άννα Έλα σπίτι κΆΝ");
+            Capitals(";ARURO5 ;A_B KALHMERA", "ΆΡΘΡΟ5 Ά_Β ΚΑΛΗΜΕΡΑ");
+            Capitals("SP;ITI ;OXI", "ΣΠΊΤΙ ΟΧΙ", "σπίτι", "");
+            El("KALHM;ERA", "ΚΑΛΗΜΈΡΑ");
+            var caps = new Decider(dict, (k, l) => null, null, () => true);
+            var upper = TokenOf("RO", Lang.El); upper.Keys.Add(new Key('W', true)); upper.Keys.Add(new Key('I', false));
+            Check("capitals, two accents key", "ΡΟΪ", Shown(caps.Commit(upper)));
+            Lang capsTo;
+            Check("capitals, selected", "ΚΑΛΗΜΕΡΑ καλημέρα", caps.ConvertText("KALHM;ERA kalhm;era", out capsTo));
 
             // Αναίρεση: η λέξη εξαιρείται στη δεύτερη φορά
             Check("undo 1", "False", "" + learner.Undone("spiti", Lang.En));

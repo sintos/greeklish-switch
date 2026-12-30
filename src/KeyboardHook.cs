@@ -104,7 +104,7 @@ namespace GreeklishSwitch
 
         void Lookup(IDictionaryCheck dict)
         {
-            var decider = new Decider(dict, settings.FindRule, () => settings.Options.AddAccents);
+            var decider = new Decider(dict, settings.FindRule, () => settings.Options.AddAccents, () => settings.Options.PlainCapitals);
             // Η πρώτη αναζήτηση αργεί πάνω από το όριο του Ask, και η πρώτη λέξη του χρήστη έμενε αδιόρθωτη.
             try { WarmUp(decider); }
             catch (Exception) { }

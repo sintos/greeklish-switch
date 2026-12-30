@@ -23,7 +23,7 @@ namespace GreeklishSwitch
             Font = new Font("Segoe UI", 10);
             AutoScaleDimensions = new SizeF(96, 96);
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(640, 620);
+            ClientSize = new Size(640, 680);
             MinimumSize = new Size(520, 420);
             StartPosition = FormStartPosition.CenterScreen;
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);

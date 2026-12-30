@@ -46,7 +46,7 @@ namespace GreeklishSwitch
 
         readonly IDictionaryCheck dict;
         readonly Func<string, Lang, string> findRule;
-        readonly Func<bool> addAccents;
+        readonly Func<bool> addAccents, plainCapitals;
 
         // Αμφίβολες λέξεις που περιμένουν την επόμενη για να ξεκαθαρίσουν.
         class Waiting
@@ -65,8 +65,9 @@ namespace GreeklishSwitch
         bool established;
         Lang lang;
 
-        public Decider(IDictionaryCheck dict, Func<string, Lang, string> findRule, Func<bool> addAccents = null)
+        public Decider(IDictionaryCheck dict, Func<string, Lang, string> findRule, Func<bool> addAccents = null, Func<bool> plainCapitals = null)
         {
+            this.plainCapitals = plainCapitals;
             this.addAccents = addAccents;
             this.dict = dict;
             this.findRule = findRule;
@@ -144,6 +145,7 @@ namespace GreeklishSwitch
                     open = new Waiting { Text = open.Accented, Other = open.Accented, Accented = open.Accented, Fixed = open.Fixed };
                 }
                 pending.Clear();
+                if (v == Verdict.None) result = Capitals(t, current);
             }
             // Με στίξη στο τέλος, η επόμενη λέξη δεν λέει κάτι για αυτήν.
             if (open != null && !open.Fixed && AccentContext.IsKnown(open.Text.ToLowerInvariant())) pending.Add(open);
@@ -198,6 +200,56 @@ namespace GreeklishSwitch
         {
             if (!MayAccent(t, current)) return null;
             return LayoutMap.StripAccents(current) != current ? null : FixTarget(current, Lang.El);
+        }
+
+        /// <summary>Αφαιρεί τους τόνους από ελληνική λέξη με κεφαλαία, αν το θέλει ο χρήστης. Αλλιώς null.</summary>
+        Correction Capitals(Token t, string current)
+        {
+            if (t.Lang != Lang.El || current == null || plainCapitals == null || !plainCapitals()) return null;
+            string plain = PlainCapitals(current);
+            if (plain == current || ApplyRule(t) == "") return null;
+            Shown(new[] { plain });
+            return new Correction { Original = current, Replacement = plain, Word = Core(current) ?? current, From = Lang.El, To = Lang.El };
+        }
+
+        /// <summary>
+        /// Το κείμενο χωρίς τόνους, αν είναι όλο με ελληνικά κεφαλαία. Αλλιώς όπως είναι.
+        /// Ένα γράμμα μόνο του δεν δείχνει αν γράφει με κεφαλαία, και το διαζευκτικό «Ή» τονίζεται πάντα.
+        /// </summary>
+        string PlainCapitals(string text)
+        {
+            // Τα πλήκτρα ΅ και Ι δίνουν δύο χαρακτήρες, γιατί δεν υπάρχει τέτοιο κεφαλαίο.
+            string s = text.Replace("΅Ι", "Ϊ").Replace("΅Υ", "Ϋ");
+            // Με Caps Lock, το πλήκτρο του τελικού σίγμα δίνει πάλι «ς».
+            if (LetterCount(s) < 2 || s.Any(c => char.IsLetter(c) ? !WordRules.IsGreek(c) || !(char.IsUpper(c) || c == 'ς')
+                                                                 : char.IsDigit(c) || "@_\\=<>".IndexOf(c) >= 0)) return text;
+            if (s == text && LayoutMap.StripAccents(s) == s) return text;
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < s.Length; )
+            {
+                int start = i;
+                while (i < s.Length && char.IsLetter(s[i])) i++;
+                if (i == start) { sb.Append(s[i++]); continue; }
+                string word = s.Substring(start, i - start);
+                sb.Append(word == "Ή" ? word : PlainCapital(word));
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>«ΡΟΛΌΙ» → «ΡΟΛΟΪ»: όπου ο τόνος έδειχνε ότι δύο φωνήεντα διαβάζονται χωριστά, μπαίνουν διαλυτικά.</summary>
+        string PlainCapital(string word)
+        {
+            string plain = LayoutMap.StripAccents(word);
+            if (plain[plain.Length - 1] == 'ς') plain = plain.Substring(0, plain.Length - 1) + 'Σ';
+            for (int i = 0; i + 1 < word.Length; i++)
+            {
+                if (!("ΆΈΌ".IndexOf(word[i]) >= 0 && word[i + 1] == 'Ι') && !("ΆΈ".IndexOf(word[i]) >= 0 && word[i + 1] == 'Υ')) continue;
+                string lower = word.ToLowerInvariant();
+                if (lower[lower.Length - 1] == 'σ') lower = lower.Substring(0, lower.Length - 1) + 'ς';
+                // Μόνο σε γνωστή λέξη: το «ΈΙΝΑΙ» είναι λάθος θέση του τόνου, όχι διαλυτικά.
+                if (InDictionary(lower, Lang.El, true)) plain = plain.Substring(0, i + 1) + LayoutMap.Combine('¨', word[i + 1]) + plain.Substring(i + 2);
+            }
+            return plain;
         }
 
         /// <summary>Οι λέξεις που περιμένουν, από την πρώτη που αλλάζει και μετά, ή null όταν δεν αλλάζει καμία.</summary>
@@ -287,6 +339,7 @@ namespace GreeklishSwitch
                 foreach (int i in changed)
                     if (place.ContainsKey(i)) parts[i] = words[place[i]] = AccentContext.Apply(words, place[i], false, true);
             }
+            if (to == Lang.El && plainCapitals != null && plainCapitals()) foreach (int i in changed) parts[i] = PlainCapitals(parts[i]);
             string result = string.Concat(parts);
             return result == text ? null : result;
         }

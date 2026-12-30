@@ -38,6 +38,8 @@ namespace GreeklishSwitch
     {
         /// <summary>Αν προστίθενται τόνοι και σε όσα γράφονται ήδη στα ελληνικά.</summary>
         public bool AddAccents;
+        /// <summary>Αν αφαιρούνται οι τόνοι από ελληνικές λέξεις γραμμένες με κεφαλαία.</summary>
+        public bool PlainCapitals = true;
         /// <summary>Αν φαίνεται για λίγο στην οθόνη η νέα γλώσσα.</summary>
         public bool ShowIndicator = true;
         public Shortcut Shortcut = Shortcut.Default, AccentShortcut = Shortcut.DefaultAccent;

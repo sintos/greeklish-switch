@@ -35,7 +35,7 @@ namespace GreeklishSwitch
         static readonly double[] Seconds = { 1, 2, 3, 5 };
 
         readonly Indicator preview;
-        readonly CheckBox accents, startup, show;
+        readonly CheckBox accents, capitals, startup, show;
         readonly ComboBox size, time;
         readonly ColorButton[] colors = new ColorButton[3];
         readonly int[] rgb;
@@ -53,6 +53,7 @@ namespace GreeklishSwitch
             Padding = new Padding(12, 4, 12, 4);
 
             accents = Check("Προσθήκη τόνου και σε όσα γράφω ήδη στα ελληνικά", o.AddAccents);
+            capitals = Check("Αφαίρεση τόνου από λέξεις με κεφαλαία", o.PlainCapitals);
             startup = Check("Εκκίνηση με τα Windows", Program.StartsWithWindows());
             show = Check("Μικρή ένδειξη στην οθόνη όταν γίνεται διόρθωση", o.ShowIndicator);
             size = List("Μικρό", "Κανονικό", "Μεγάλο");
@@ -68,6 +69,8 @@ namespace GreeklishSwitch
             Section("Διόρθωση");
             Controls.Add(accents);
             Controls.Add(Hint("Π.χ. «σπιτι» → «σπίτι». Αν η λέξη τονίζεται με δύο τρόπους (πότε/ποτέ), μένει όπως την έγραψες."));
+            Controls.Add(capitals);
+            Controls.Add(Hint("Π.χ. «ΚΑΛΗΜΈΡΑ» → «ΚΑΛΗΜΕΡΑ», όταν γράφεις στα ελληνικά με Caps Lock."));
             Controls.Add(startup);
 
             Section("Ένδειξη");
@@ -173,7 +176,7 @@ namespace GreeklishSwitch
             {
                 return new Options
                 {
-                    AddAccents = accents.Checked, ShowIndicator = show.Checked, Shortcut = convert.Value, AccentShortcut = accent.Value,
+                    AddAccents = accents.Checked, PlainCapitals = capitals.Checked, ShowIndicator = show.Checked, Shortcut = convert.Value, AccentShortcut = accent.Value,
                     Style = new IndicatorStyle
                     {
                         Size = IndicatorStyle.Sizes[size.SelectedIndex],
@@ -191,7 +194,7 @@ namespace GreeklishSwitch
 
         string State()
         {
-            return string.Join("|", accents.Checked, startup.Checked, show.Checked, size.SelectedIndex, time.SelectedIndex, rgb[0], rgb[1], rgb[2], convert.Text, accent.Text);
+            return string.Join("|", accents.Checked, capitals.Checked, startup.Checked, show.Checked, size.SelectedIndex, time.SelectedIndex, rgb[0], rgb[1], rgb[2], convert.Text, accent.Text);
         }
 
         public bool Changed { get { return State() != opened; } }

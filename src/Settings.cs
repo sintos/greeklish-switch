@@ -65,6 +65,7 @@ namespace GreeklishSwitch
             public Dictionary<string, string> GreekToEnglish { get; set; }
             public Dictionary<string, string> EnglishToGreek { get; set; }
             public bool? AddAccents { get; set; }
+            public bool? PlainCapitals { get; set; }
             public bool? ShowIndicator { get; set; }
             public string Shortcut { get; set; }
             public string AccentShortcut { get; set; }
@@ -119,6 +120,7 @@ namespace GreeklishSwitch
                 options = new Options
                 {
                     AddAccents = d.AddAccents ?? false,
+                    PlainCapitals = d.PlainCapitals ?? true,
                     ShowIndicator = d.ShowIndicator ?? true,
                     Shortcut = Shortcut.Parse(d.Shortcut) ?? Shortcut.Default,
                     AccentShortcut = Shortcut.Parse(d.AccentShortcut) ?? Shortcut.DefaultAccent,
@@ -169,6 +171,7 @@ namespace GreeklishSwitch
             {
                 Options o = options;
                 line("AddAccents", o.AddAccents);
+                line("PlainCapitals", o.PlainCapitals);
                 line("ShowIndicator", o.ShowIndicator);
                 line("IndicatorSize", o.Style.Size);
                 line("IndicatorSeconds", o.Style.Seconds);

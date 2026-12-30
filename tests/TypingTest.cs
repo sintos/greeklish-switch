@@ -27,6 +27,17 @@ static class TypingTest
         i.ki.vk = (ushort)vk; i.ki.scan = (ushort)MapVirtualKey((uint)vk, 0); i.ki.flags = up ? 2u : 0u;
         SendInput(1, new[] { i }, 40);
     }
+    /// <summary>Χωρίς έλεγχο παραθύρου, ώστε να μη μείνει ποτέ ανοιχτό αν διακοπεί η δοκιμή.</summary>
+    static void CapsLock()
+    {
+        foreach (uint flags in new[] { 0u, 2u })
+        {
+            var i = new INPUT { type = 1 };
+            i.ki.vk = 0x14; i.ki.scan = (ushort)MapVirtualKey(0x14, 0); i.ki.flags = flags;
+            SendInput(1, new[] { i }, 40);
+        }
+        Thread.Sleep(50);
+    }
     static void Press(int vk, params int[] mods)
     {
         foreach (int m in mods) Send(m, false);
@@ -153,6 +164,16 @@ static class TypingTest
         Case("accents, end of line", "el-GR", "den pav pote\nPvw eisai ", "δεν πάω ποτέ|Πώς είσαι ", "el-GR");
         Case("accents, word after, converted", "en-US", "alla den ", "αλλά δεν ", "el-GR");
         Case("accents, not sure", "el-GR", "den jerv pote hrue ", "δεν ξέρω ποτε ήρθε ", "el-GR");
+        Case("capitals", "el-GR", "KALHM;ERA SE ;OLOYS ", "ΚΑΛΗΜΕΡΑ ΣΕ ΟΛΟΥΣ ", "el-GR");
+        Case("capitals, enter", "el-GR", "ROL;OI\nNAI ;H ;OXI ", "ΡΟΛΟΪ|ΝΑΙ Ή ΟΧΙ ", "el-GR");
+        Case("capitals, undo", "el-GR", "SP;ITI \b", "ΣΠΊΤΙ ", "el-GR");
+        CapsLock();
+        try
+        {
+            Case("caps lock", "el-GR", "kalhm;era se ;oloyw ", "ΚΑΛΗΜΕΡΑ ΣΕ ΟΛΟΥΣ ", "el-GR");
+            Case("caps lock, letters with shift", "el-GR", "K;alhm;era ", "κΆΛΗΜΈΡΑ ", "el-GR");
+        }
+        finally { CapsLock(); }
         Case("own shortcut", "en-US", "kai #", "και ", "el-GR");
         Case("old shortcut is free", "en-US", "kai ^", "kai ", "en-US");
     }
